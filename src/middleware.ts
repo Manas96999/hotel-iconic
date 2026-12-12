@@ -1,3 +1,4 @@
+import { BRAND } from '@/lib/brand';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { isStaffAuthorized, getStaffSessionToken, STAFF_SESSION_SECONDS, hasCashierSession, getCashierSessionToken } from '@/lib/staffAuth';
@@ -33,7 +34,7 @@ export async function middleware(req: NextRequest) {
     if (!isAuthorized) {
       return applySecurityHeaders(
         NextResponse.json(
-          { error: 'Unauthorized: Hotel White Bliss administrative credentials required.' },
+          { error: `Unauthorized: ${BRAND.name} administrative credentials required.` },
           { status: 401 }
         )
       );

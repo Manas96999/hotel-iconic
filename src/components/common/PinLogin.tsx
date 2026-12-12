@@ -4,6 +4,7 @@
 // Touch-first PIN pad with auto-submit, shake + vibration on a wrong PIN, lockout countdown,
 // hardware-keyboard support, and an optional "use password instead" mode.
 
+import { BRAND } from "@/lib/brand";
 import React, { useCallback, useEffect, useState } from "react";
 import { AlertCircle, Check, Crown, Delete, Eye, EyeOff, Loader2, Lock, ShieldCheck, TimerReset } from "lucide-react";
 
@@ -158,7 +159,7 @@ export default function PinLogin({ badge, caption, onSubmit, allowPassword = tru
         <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border border-amber-300/30 bg-gradient-to-br from-[#B79F78] to-[#6F624E] shadow-[0_10px_30px_-8px_rgba(183,159,120,0.6)]">
           <Crown size={30} className="text-amber-100" />
         </div>
-        <h1 className="mt-4 font-serif text-2xl font-bold tracking-tight text-white">Hotel White Bliss</h1>
+        <h1 className="mt-4 font-serif text-2xl font-bold tracking-tight text-white">{BRAND.name}</h1>
         <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-amber-400/25 bg-amber-400/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-amber-300">
           <Lock size={11} />
           <span>{badge}</span>

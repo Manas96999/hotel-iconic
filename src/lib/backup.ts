@@ -1,4 +1,5 @@
 // Full data backup (orders, menu, app state incl. inventory / invoice counter / audit log, non-secret hotel settings).
+import { BRAND } from '@/lib/brand';
 import { getSupabaseAdmin } from '@/lib/serverSupabase';
 import { fetchAllRows } from '@/lib/paged';
 
@@ -16,7 +17,7 @@ export async function buildBackup() {
     settings = rows.map((r: any) => Object.fromEntries(Object.entries(r).filter(([k]) => !SECRET_KEY_RE.test(k))));
   } catch {}
   return {
-    meta: { app: 'hotel-white-bliss', version: 1, created_at: new Date().toISOString(), counts: { orders: orders.length, menu: menu.length, app_state: appState.length } },
+    meta: { app: BRAND.slug, version: 1, created_at: new Date().toISOString(), counts: { orders: orders.length, menu: menu.length, app_state: appState.length } },
     orders, menu, app_state: appState, hotel_settings: settings,
   };
 }

@@ -1,3 +1,5 @@
+import { BRAND } from '@/lib/brand';
+
 // Payment (UPI) settings, editable by the owner from Admin → Payment QR.
 export type PaymentSettings = {
   upiId: string;          // e.g. hotel@okaxis
@@ -7,8 +9,8 @@ export type PaymentSettings = {
 };
 
 export const DEFAULT_PAYMENT: PaymentSettings = {
-  upiId: '7499934257@okaxis',
-  payeeName: 'Hotel White Bliss',
+  upiId: BRAND.upiId,
+  payeeName: BRAND.name,
   mode: 'dynamic',
   staticQrUrl: '',
 };

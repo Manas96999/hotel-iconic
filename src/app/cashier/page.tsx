@@ -1,4 +1,5 @@
 "use client"
+import { BRAND } from "@/lib/brand"
 import { reconcile, setPendingStatus, setPendingRemoved, clearPending } from "@/lib/pendingOps";
 import { usePayment } from "@/lib/usePayment";
 import { payQrImage, isStaticQr } from "@/lib/payment";
@@ -425,10 +426,10 @@ export default function CashierDashboard() {
           </div>
           <!-- Brand Header -->
           <div class="text-center">
-            <div class="header-title">Hotel White Bliss</div>
-            <div class="header-sub">Dnyaneshwar Nagar, Pathardi Phata, Nashik 422009</div>
-            <div class="header-sub">GSTIN: 27AABCH1234F1Z5 • FSSAI: 11521045000123</div>
-            <div class="header-sub">Contact: +91 7499934257</div>
+            <div class="header-title">${escapeHtml(BRAND.name)}</div>
+            <div class="header-sub">${escapeHtml(BRAND.fullAddress)}</div>
+            ${(BRAND.gstin || BRAND.fssai) ? `<div class="header-sub">${escapeHtml([BRAND.gstin ? `GSTIN: ${BRAND.gstin}` : '', BRAND.fssai ? `FSSAI: ${BRAND.fssai}` : ''].filter(Boolean).join(' • '))}</div>` : ''}
+            <div class="header-sub">Contact: ${escapeHtml(BRAND.phone)}</div>
           </div>
 
           <div class="divider"></div>
@@ -760,10 +761,10 @@ export default function CashierDashboard() {
       </head>
       <body>
         <div class="text-center">
-          <div class="title">HOTEL WHITE BLISS</div>
-          <div style="font-weight: bold; color: #15803d; font-size: 10px;">PURE VEG MULTICUISINE & BANQUETS</div>
-          <div>Dnyaneshwar Nagar, Pathardi Phata, Nashik 422009</div>
-          <div>GSTIN: 27AABCH1234F1Z5 • FSSAI: 11521034000123</div>
+          <div class="title">${escapeHtml(BRAND.upperName)}</div>
+          <div style="font-weight: bold; color: #15803d; font-size: 10px;">${escapeHtml(BRAND.tagline.toUpperCase())}</div>
+          <div>${escapeHtml(BRAND.fullAddress)}</div>
+          ${(BRAND.gstin || BRAND.fssai) ? `<div>${escapeHtml([BRAND.gstin ? `GSTIN: ${BRAND.gstin}` : '', BRAND.fssai ? `FSSAI: ${BRAND.fssai}` : ''].filter(Boolean).join(' • '))}</div>` : ''}
           <div class="divider"></div>
           <div class="badge">END-OF-DAY Z-REPORT</div>
           <div style="font-size: 9.5px; margin-top: 2px;">CASH DRAWER RECONCILIATION</div>
@@ -1514,7 +1515,7 @@ export default function CashierDashboard() {
                     )}
                   </div>
                   <p className="text-xs text-gray-500 mt-0.5">
-                    Hotel White Bliss • Shift Date: <span className="font-bold text-gray-800">{dayCloseData?.date || new Date().toISOString().slice(0, 10)}</span>
+                    {BRAND.name} • Shift Date: <span className="font-bold text-gray-800">{dayCloseData?.date || new Date().toISOString().slice(0, 10)}</span>
                   </p>
                 </div>
               </div>

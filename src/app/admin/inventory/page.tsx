@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND } from "@/lib/brand";
 import React, { useState, useEffect } from "react";
 import { clearMockDataOnce } from "@/lib/mockDataCleanup";
 import { 
@@ -794,7 +795,7 @@ export default function InventoryDashboard() {
 
     if (sendWhatsApp) {
       const waMsg = [
-        `*HOTEL WHITE BLISS - PURCHASE ORDER #${newPO.poNumber}* 📦`,
+        `*${BRAND.upperName} - PURCHASE ORDER #${newPO.poNumber}* 📦`,
         `━━━━━━━━━━━━━━━━━━━━`,
         `Namaste *${newPO.vendorName}*,`,
         `Please supply the following urgent stock replenishment:`,
@@ -802,9 +803,9 @@ export default function InventoryDashboard() {
         `🛒 *Item:* ${newPO.itemName}`,
         `⚖️ *Order Qty:* ${newPO.qty} ${newPO.unit}`,
         `💰 *Estimated Value:* ₹${newPO.totalAmount}`,
-        `📍 *Delivery Location:* Hotel White Bliss, Pathardi Phata, Nashik`,
+        `📍 *Delivery Location:* ${BRAND.name}, ${BRAND.fullAddress}`,
         `━━━━━━━━━━━━━━━━━━━━`,
-        `_Generated via Hotel White Bliss Petpooja ERP Desk_`
+        `_Generated via ${BRAND.name} ERP Desk_`
       ].join('\n');
       openWhatsApp(newPO.vendorPhone, waMsg);
     }
@@ -845,7 +846,7 @@ export default function InventoryDashboard() {
 
     if (sendWhatsApp) {
       const waMsg = [
-        `*HOTEL WHITE BLISS - PURCHASE ORDER #${newPO.poNumber}* 📦`,
+        `*${BRAND.upperName} - PURCHASE ORDER #${newPO.poNumber}* 📦`,
         `━━━━━━━━━━━━━━━━━━━━`,
         `Namaste *${newPO.vendorName}*,`,
         `Please confirm supply for:`,
@@ -853,7 +854,7 @@ export default function InventoryDashboard() {
         `💰 *Estimated Total:* ₹${newPO.totalAmount}`,
         `🏢 *Outlet / Section:* ${newPO.outlet}`,
         `━━━━━━━━━━━━━━━━━━━━`,
-        `_Hotel White Bliss Central Kitchen Procurement_`
+        `_${BRAND.name} Central Kitchen Procurement_`
       ].join('\n');
       openWhatsApp(newPO.vendorPhone, waMsg);
     }
@@ -1027,7 +1028,7 @@ export default function InventoryDashboard() {
       id: "pur-" + Date.now(),
       invoiceNo: newInvoiceForm.invoiceNo || `INV-${Math.floor(1000 + Math.random() * 9000)}`,
       vendorName: newInvoiceForm.vendorName || "Direct Vendor",
-      vendorPhone: newInvoiceForm.vendorPhone || "7499934257",
+      vendorPhone: newInvoiceForm.vendorPhone || BRAND.rawPhone,
       date: "Today, " + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       itemsSummary: newInvoiceForm.itemsSummary || "Bulk supplies",
       totalAmount: amt,
@@ -1143,7 +1144,7 @@ export default function InventoryDashboard() {
       minAlertStock: Number(newItemForm.minAlertStock) || 2,
       costPerUnit: Number(newItemForm.costPerUnit) || 100,
       vendorName: newItemForm.vendorName || "Direct Market",
-      vendorPhone: newItemForm.vendorPhone || "7499934257",
+      vendorPhone: newItemForm.vendorPhone || BRAND.rawPhone,
       lastUpdated: "Just now"
     };
 
@@ -1197,7 +1198,7 @@ export default function InventoryDashboard() {
   // WhatsApp Vendor Statement Share
   const handleShareVendorStatement = (v: VendorAccount) => {
     const cleanPhone = v.phone.replace(/\D/g, "");
-    const msg = `🧾 *VENDOR ACCOUNT STATEMENT - HOTEL WHITE BLISS*\n` +
+    const msg = `🧾 *VENDOR ACCOUNT STATEMENT - ${BRAND.upperName}*\n` +
       `━━━━━━━━━━━━━━━━━━━━\n` +
       `*Vendor:* ${v.name}\n` +
       `*Category:* ${v.category}\n` +
@@ -1207,9 +1208,9 @@ export default function InventoryDashboard() {
       `*Outstanding Balance (Payables):* ₹${v.pendingDue.toLocaleString("en-IN")}\n` +
       `*Last Settlement:* ${v.lastPaymentDate}\n` +
       `━━━━━━━━━━━━━━━━━━━━\n` +
-      `Regards,\nHotel White Bliss Management.`;
+      `Regards,\n${BRAND.name} Management.`;
 
-    openWhatsApp(cleanPhone || "7499934257", msg);
+    openWhatsApp(cleanPhone || BRAND.rawPhone, msg);
     toast.success(`Opening WhatsApp statement for ${v.name}`);
   };
 
@@ -1218,17 +1219,17 @@ export default function InventoryDashboard() {
     const requiredRefill = Math.max(item.minAlertStock * 2, 5);
     const phone = item.vendorPhone.replace(/\D/g, "");
     
-    const message = `📦 *PURCHASE ORDER - HOTEL WHITE BLISS*\n` +
+    const message = `📦 *PURCHASE ORDER - ${BRAND.upperName}*\n` +
       `━━━━━━━━━━━━━━━━━━━━\n` +
       `*Item:* ${item.name} (${item.category})\n` +
       `*Required Quantity:* ${requiredRefill} ${item.unit}\n` +
       `*Current Stock Status:* ${item.currentStock} ${item.unit} (Below Par Level ⚠️)\n` +
       `━━━━━━━━━━━━━━━━━━━━\n` +
-      `Delivery Address: Hotel White Bliss Main Kitchen.\n` +
+      `Delivery Address: ${BRAND.name} Main Kitchen.\n` +
       `Please acknowledge and deliver at earliest.\n\n` +
-      `Regards,\nHotel White Bliss Purchase Desk`;
+      `Regards,\n${BRAND.name} Purchase Desk`;
 
-    openWhatsApp(phone || "7499934257", message);
+    openWhatsApp(phone || BRAND.rawPhone, message);
     toast.success(`Opening WhatsApp PO for ${item.vendorName}`, { icon: "📲" });
   };
 
@@ -1245,7 +1246,7 @@ export default function InventoryDashboard() {
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement("a");
     link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `Hotel_White Bliss_Inventory_Audit_${new Date().toISOString().split("T")[0]}.csv`);
+    link.setAttribute("download", `${BRAND.filePrefix}_Inventory_Audit_${new Date().toISOString().split("T")[0]}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -1600,7 +1601,7 @@ export default function InventoryDashboard() {
                   onChange={e => setOutletFilter(e.target.value)}
                   className="text-xs font-bold bg-transparent text-gray-900 focus:outline-none"
                 >
-                  <option value="All Outlets / Sections">White Bliss Main Store</option>
+                  <option value="All Outlets / Sections">{BRAND.shortName} Main Store</option>
                   <option value="Central Kitchen / Main Store">Central Kitchen</option>
                   <option value="Restaurant Line Kitchen">Line Kitchen</option>
                   <option value="Banquet Hall Pantry">Banquet Pantry</option>
@@ -2057,7 +2058,7 @@ export default function InventoryDashboard() {
                                 )}
                                 <button
                                   onClick={() => {
-                                    const msg = `*HOTEL WHITE BLISS - PO #${po.poNumber}*\nNamaste ${po.vendorName}, please dispatch ${po.itemName} (${po.qty} ${po.unit}) Total: ₹${po.totalAmount}`;
+                                    const msg = `*${BRAND.upperName} - PO #${po.poNumber}*\nNamaste ${po.vendorName}, please dispatch ${po.itemName} (${po.qty} ${po.unit}) Total: ₹${po.totalAmount}`;
                                     openWhatsApp(po.vendorPhone, msg);
                                   }}
                                   className="p-1.5 bg-[#25D366] text-white rounded-md hover:bg-[#1ebd5b] transition"
@@ -3306,7 +3307,7 @@ export default function InventoryDashboard() {
                   <h2 className="text-base font-bold text-slate-900">
                     Quick Re-Stock Raw Material
                   </h2>
-                  <p className="text-xs text-slate-500">Petpooja Low Stock Restock Drawer • Hotel White Bliss</p>
+                  <p className="text-xs text-slate-500">Low Stock Restock Drawer • {BRAND.name}</p>
                 </div>
               </div>
               <button 
@@ -3404,7 +3405,7 @@ export default function InventoryDashboard() {
                 <input
                   type="text"
                   readOnly
-                  value="Central Kitchen / Main Store (Hotel White Bliss)"
+                  value={`Central Kitchen / Main Store (${BRAND.name})`}
                   className="w-full bg-slate-100 border border-slate-200 rounded-lg p-2.5 text-xs text-slate-600 font-medium cursor-not-allowed"
                 />
               </div>

@@ -1,4 +1,5 @@
 "use client"
+import { BRAND } from "@/lib/brand";
 import KitchenAlerts from "@/components/common/KitchenAlerts";
 import { reconcile, setPendingStatus, clearPending } from "@/lib/pendingOps";
 import React, { useEffect, useState, useRef } from "react";
@@ -351,7 +352,7 @@ export default function KitchenDashboard() {
                 LIVE
               </span>
             </div>
-            <p className="text-xs text-amber-200/70 font-medium">Hotel White Bliss • Chef Station</p>
+            <p className="text-xs text-amber-200/70 font-medium">{BRAND.name} • Chef Station</p>
           </div>
         </div>
 

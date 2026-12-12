@@ -1,5 +1,6 @@
 "use client"
 
+import { BRAND } from "@/lib/brand"
 import React, { useState } from "react"
 import Image from "next/image"
 import Link from "next/link"
@@ -57,8 +58,8 @@ export default function RestaurantLanding() {
       <section className="relative h-screen flex items-center justify-center overflow-hidden">
         <div className="absolute inset-0 z-0">
           <Image
-            src="/hero-bg.jpg"
-            alt="Beautiful Cafe Interior"
+            src={BRAND.heroImage}
+            alt={`${BRAND.name} Interior`}
             fill
             priority
             className="object-cover"
@@ -106,8 +107,8 @@ export default function RestaurantLanding() {
         <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-center gap-12">
           <div className="w-full md:w-1/2 relative h-[400px] md:h-[500px] rounded-2xl overflow-hidden shadow-2xl border border-stone-200">
             <Image 
-              src="/hotel-white-bliss.jpg" 
-              alt="Hotel White Bliss Multicuisine Restaurant Entrance" 
+              src={BRAND.aboutImage} 
+              alt={`${BRAND.name} Multicuisine Restaurant Entrance`} 
               fill 
               className="object-cover"
               priority
@@ -115,22 +116,22 @@ export default function RestaurantLanding() {
           </div>
           <div className="w-full md:w-1/2 flex flex-col items-start">
             <span className="text-xs font-bold uppercase tracking-widest text-[#A18D6D] bg-[#A18D6D]/10 px-3 py-1 rounded-full mb-3">
-              Pure Veg • Multicuisine • Banquets
+              {BRAND.tagline}
             </span>
             <h2 className="text-3xl md:text-4xl font-playfair text-[#1E1B16] uppercase tracking-widest mb-4">
-              Welcome to Hotel White Bliss
+              Welcome to {BRAND.name}
             </h2>
             <div className="w-12 h-[2px] bg-[#A18D6D] mb-6"></div>
             <p className="text-gray-600 leading-relaxed mb-4 font-light">
-              Located on <strong>Dnyaneshwar Nagar, Pathardi Phata, Nashik</strong>, Hotel White Bliss offers an unparalleled pure vegetarian dining and banquet experience.
+              Located on <strong>{BRAND.fullAddress}</strong>, {BRAND.name} offers an unparalleled dining and banquet experience.
             </p>
             <p className="text-gray-600 leading-relaxed mb-6 font-light">
-              Our master chefs craft authentic North Indian, Chinese, Continental, and Tandoor delicacies with fresh local ingredients. Whether you are hosting a family feast, wedding banquet, or an intimate dinner, our doors are open to create unforgettable memories.
+              Our master chefs craft {BRAND.cuisineSummary}. Whether you are hosting a family feast, wedding banquet, or an intimate dinner, our doors are open to create unforgettable memories.
             </p>
             <div className="flex flex-wrap items-center gap-4 mb-8 text-xs font-medium text-stone-600">
-              <span className="flex items-center gap-1.5">📍 Pathardi Phata, Nashik</span>
-              <span className="flex items-center gap-1.5">📞 +91 7499934257</span>
-              <span className="flex items-center gap-1.5">🕒 11:00 AM – 11:00 PM</span>
+              <span className="flex items-center gap-1.5">📍 {BRAND.addressLine1}, {BRAND.city}</span>
+              <span className="flex items-center gap-1.5">📞 {BRAND.phone}</span>
+              <span className="flex items-center gap-1.5">🕒 {BRAND.hours}</span>
             </div>
             <a 
               href="#reservation"
@@ -150,7 +151,7 @@ export default function RestaurantLanding() {
               Our Story Through Plates & Moments
             </h2>
             <p className="text-[#A18D6D] font-script text-2xl md:text-3xl font-playfair italic">
-              Hotel White Bliss
+              {BRAND.name}
             </p>
           </div>
 

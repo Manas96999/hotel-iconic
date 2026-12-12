@@ -1,3 +1,4 @@
+import { BRAND } from '@/lib/brand';
 import { DEFAULT_MENU_ITEMS } from '@/lib/defaultMenu';
 
 /**
@@ -20,10 +21,12 @@ export function generateShortCode(name: string): string {
 }
 
 export function mergeMenu(dbRows: any[] | null | undefined): any[] {
-  const base: any[] = DEFAULT_MENU_ITEMS.map((i: any) => ({
-    ...i,
-    short_code: i.short_code || generateShortCode(i.name),
-  }));
+  const base: any[] = BRAND.useSampleMenu
+    ? DEFAULT_MENU_ITEMS.map((i: any) => ({
+        ...i,
+        short_code: i.short_code || generateShortCode(i.name),
+      }))
+    : [];
   if (!Array.isArray(dbRows) || dbRows.length === 0) return base;
 
   const byId = new Map<string, number>();

@@ -1,4 +1,5 @@
 "use client"
+import { BRAND } from "@/lib/brand"
 import Link from "next/link"
 import React from "react"
 import { usePathname } from "next/navigation"
@@ -20,7 +21,7 @@ function Footer() {
                 {/* Brand */}
                 <div className="flex flex-col gap-4">
                     <Link href="/" className="font-playfair text-2xl font-bold tracking-tight text-[#1E1B16]">
-                        Hotel <span className="text-[#A18D6D]">White Bliss</span>
+                        {BRAND.nameFirstWord} {BRAND.nameRestWords && <span className="text-[#A18D6D]">{BRAND.nameRestWords}</span>}
                     </Link>
 
                     <p className="text-[#5e5240] text-sm leading-relaxed">
@@ -28,14 +29,11 @@ function Footer() {
                         reduce costs, and give customers a seamless dining experience.
                     </p>
 
-                    <div className="flex items-center gap-3 pt-2">
-                        <Tooltip content="GitHub">
-                            <a href="https://github.com/ketanaryan" className="text-[#5e5240] hover:text-[#A18D6D] transition">
-                                <Icon icon="ri:github-line" width="22" />
-                            </a>
-                        </Tooltip>
-                    </div>
-                    <a href="mailto:iamketan3@gmail.com" className="italic from-accent-foreground">iamketan3@gmail.com</a>
+                    {BRAND.email && (
+                        <a href={`mailto:${BRAND.email}`} className="italic from-accent-foreground text-sm text-[#5e5240] hover:text-[#A18D6D]">
+                            {BRAND.email}
+                        </a>
+                    )}
                 </div>
 
                 {/* Links */}
@@ -57,11 +55,11 @@ function Footer() {
                         Visit Us
                     </h3>
                     <ul className="space-y-2 text-sm text-[#5e5240]">
-                        <li className="font-semibold text-stone-900">Hotel White Bliss</li>
-                        <li>Dnyaneshwar Nagar, Pathardi Phata</li>
-                        <li>Nashik, Maharashtra 422010</li>
-                        <li className="pt-1.5 font-bold text-stone-800">📞 +91 7499934257</li>
-                        <li className="font-medium text-stone-600">Open: 11:00 AM - 11:00 PM</li>
+                        <li className="font-semibold text-stone-900">{BRAND.name}</li>
+                        <li>{BRAND.addressLine1}</li>
+                        <li>{BRAND.addressLine2}</li>
+                        <li className="pt-1.5 font-bold text-stone-800">📞 {BRAND.phone}</li>
+                        <li className="font-medium text-stone-600">Open: {BRAND.hours}</li>
                     </ul>
                 </div>
 
@@ -75,7 +73,7 @@ function Footer() {
                             <ul className="space-y-2 text-sm text-[#5e5240]">
                                 <li className="flex items-center gap-1.5 font-medium"><span>⚡</span> Fast Table-Side Service</li>
                                 <li className="flex items-center gap-1.5 font-medium"><span>📱</span> 1-Tap UPI Digital Billing</li>
-                                <li className="flex items-center gap-1.5 font-medium"><span>🥗</span> Pure Veg Multicuisine Kitchen & Banquets</li>
+                                <li className="flex items-center gap-1.5 font-medium"><span>🥗</span> {BRAND.tagline}</li>
                                 <li className="flex items-center gap-1.5 font-medium"><span>📶</span> High-Speed Guest Wi-Fi</li>
                             </ul>
                         </>
@@ -98,7 +96,7 @@ function Footer() {
 
             {/* Bottom bar */}
             <div className="border-t border-[#e8e1d6] py-4 px-6 flex justify-between items-center text-xs text-[#7a6f5b]">
-                <span>© {new Date().getFullYear()} Hotel White Bliss. All rights reserved.</span>
+                <span>© {new Date().getFullYear()} {BRAND.name}. All rights reserved.</span>
             </div>
         </footer>
     )

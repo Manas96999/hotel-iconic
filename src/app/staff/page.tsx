@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND } from "@/lib/brand";
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { 
@@ -196,7 +197,7 @@ export default function StaffHubPage() {
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2">
             <span className="font-playfair font-bold text-lg sm:text-xl text-[#1E1B16]">
-              Hotel <span className="text-[#A18D6D]">White Bliss</span>
+              {BRAND.nameFirstWord} {BRAND.nameRestWords && <span className="text-[#A18D6D]">{BRAND.nameRestWords}</span>}
             </span>
             <span className="text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded bg-[#F5EFE6] text-[#6F624E] border border-[#e8dfd3]">
               Staff Hub
@@ -483,7 +484,7 @@ export default function StaffHubPage() {
 
       {/* Footer */}
       <footer className="border-t border-[#e8dfd3] bg-white py-6 text-center text-xs text-[#6F624E]">
-        <p>© {new Date().getFullYear()} Hotel White Bliss • Restaurant Management System</p>
+        <p>© {new Date().getFullYear()} {BRAND.name} • Restaurant Management System</p>
       </footer>
 
     </div>

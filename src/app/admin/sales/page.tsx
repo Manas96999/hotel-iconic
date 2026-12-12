@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND } from "@/lib/brand";
 import React, { useEffect, useState } from "react";
 import { Download, Calendar, Search, Filter, Moon, Receipt, Printer, AlertTriangle, CheckCircle2, ShieldAlert, FileText, ChevronRight, Calculator, X, RefreshCw } from "lucide-react";
 import toast from "react-hot-toast";
@@ -110,10 +111,10 @@ export default function SalesReport() {
       </head>
       <body>
         <div class="text-center">
-          <div class="title">HOTEL WHITE BLISS</div>
-          <div style="font-weight: bold; color: #15803d; font-size: 10px;">PURE VEG MULTICUISINE & BANQUETS</div>
-          <div>Dnyaneshwar Nagar, Pathardi Phata, Nashik 422009</div>
-          <div>GSTIN: 27AABCH1234F1Z5 • FSSAI: 11521034000123</div>
+          <div class="title">${BRAND.upperName}</div>
+          <div style="font-weight: bold; color: #15803d; font-size: 10px;">${BRAND.tagline.toUpperCase()}</div>
+          <div>${BRAND.fullAddress}</div>
+          ${(BRAND.gstin || BRAND.fssai) ? `<div>${[BRAND.gstin ? `GSTIN: ${BRAND.gstin}` : '', BRAND.fssai ? `FSSAI: ${BRAND.fssai}` : ''].filter(Boolean).join(' • ')}</div>` : ''}
           <div class="divider"></div>
           <div class="badge">END-OF-DAY Z-REPORT</div>
           <div style="font-size: 9.5px;">CASH DRAWER RECONCILIATION</div>

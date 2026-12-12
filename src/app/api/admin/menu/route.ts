@@ -3,6 +3,7 @@ import { getSupabaseAdmin } from '@/lib/serverSupabase';
 import { isStaffAuthorized } from '@/lib/staffAuth';
 import { isOwnerAuthorized } from '@/lib/ownerAuth';
 import { mergeMenu } from '@/lib/menuSource';
+import { BRAND } from '@/lib/brand';
 import { DEFAULT_MENU_ITEMS } from '@/lib/defaultMenu';
 
 function errorResponse(err: any, status = 500) {
@@ -128,7 +129,7 @@ async function findRow(sb: any, cleanId: string): Promise<any | null> {
     if (error) throw error;
     if (data && data[0]) return data[0];
   }
-  const def: any = DEFAULT_MENU_ITEMS.find((d: any) => String(d.id) === cleanId);
+  const def: any = BRAND.useSampleMenu ? DEFAULT_MENU_ITEMS.find((d: any) => String(d.id) === cleanId) : null;
   if (def) {
     const { data, error } = await sb.from('menu').select('*').eq('name', def.name).limit(1);
     if (error) throw error;
@@ -160,7 +161,7 @@ async function handleMutation(req: Request, action: string, id?: any, data?: any
     if (row) {
       await resilientWrite(sb, 'update', sanitized, row.id, Object.keys(row));
     } else {
-      const def: any = DEFAULT_MENU_ITEMS.find((d: any) => String(d.id) === cleanId);
+      const def: any = BRAND.useSampleMenu ? DEFAULT_MENU_ITEMS.find((d: any) => String(d.id) === cleanId) : null;
       if (!def) return errorResponse(new Error('Item not found'), 404);
       await resilientWrite(sb, 'insert', {
         name: def.name, price: def.price, category: def.category, section: def.category,
@@ -173,8 +174,10 @@ async function handleMutation(req: Request, action: string, id?: any, data?: any
     if (!cleanId) return errorResponse(new Error('Invalid menu item ID'), 400);
     const sb = getSupabaseAdmin();
     const row = await findRow(sb, cleanId);
-    const def: any = DEFAULT_MENU_ITEMS.find((d: any) =>
-      String(d.id) === cleanId || (row && String(d.name).toLowerCase().trim() === String(row.name || '').toLowerCase().trim()));
+    const def: any = BRAND.useSampleMenu
+      ? DEFAULT_MENU_ITEMS.find((d: any) =>
+          String(d.id) === cleanId || (row && String(d.name).toLowerCase().trim() === String(row.name || '').toLowerCase().trim()))
+      : null;
     if (row) {
       const { error } = await sb.from('menu').delete().eq('id', row.id);
       if (error) throw error;

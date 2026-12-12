@@ -1,3 +1,4 @@
+import { BRAND } from "@/lib/brand"
 import type { Metadata } from "next"
 import { Geist, Geist_Mono, Playfair_Display } from "next/font/google"
 import "./globals.css"
@@ -22,28 +23,28 @@ const playfair = Playfair_Display({
 })
 
 export const metadata: Metadata = {
-  metadataBase: new URL('https://food-qr-gilt.vercel.app'),
-  title: "Hotel White Bliss | Pure Veg Multicuisine Restaurant & Banquets",
-  description: "Experience luxury pure vegetarian dining and banquets at Hotel White Bliss, Pathardi Phata, Nashik. Scan QR, order food, and make table reservations.",
+  metadataBase: new URL(BRAND.siteUrl),
+  title: `${BRAND.name} | ${BRAND.tagline}`,
+  description: BRAND.description,
   manifest: '/manifest.json',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
-    title: 'Hotel White Bliss',
+    title: BRAND.shortName,
   },
   icons: {
     icon: '/icons/icon-192.png',
     apple: '/icons/apple-touch-icon.png',
   },
   openGraph: {
-    title: "Hotel White Bliss | Pure Veg Multicuisine Restaurant & Banquets",
-    description: "Experience authentic culinary excellence at Hotel White Bliss, Pathardi Phata, Nashik.",
+    title: `${BRAND.name} | ${BRAND.tagline}`,
+    description: BRAND.description,
     images: [
       {
-        url: "/hotel-white-bliss.jpg",
+        url: BRAND.ogImage,
         width: 1200,
         height: 630,
-        alt: "Hotel White Bliss",
+        alt: BRAND.name,
       },
     ],
   },

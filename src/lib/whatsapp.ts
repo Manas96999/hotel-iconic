@@ -1,5 +1,7 @@
+import { BRAND } from '@/lib/brand';
+
 /**
- * WhatsApp integration utility for Hotel White Bliss POS & Digital System.
+ * WhatsApp integration utility for POS & Digital System.
  * Fixes mobile blank white screen / orphaned Safari sheet issue when returning from WhatsApp.
  */
 
@@ -53,9 +55,9 @@ export function formatBillWhatsAppMessage(params: {
   const timeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
 
   return [
-    `🧾 *HOTEL WHITE BLISS* 🧾`,
+    `🧾 *${BRAND.upperName}* 🧾`,
     `━━━━━━━━━━━━━━━━━━━━`,
-    `✨ *Pure Veg Multicuisine & Banquets*`,
+    `✨ *${BRAND.tagline}*`,
     `🍽️ *${tableName}* | 📅 ${dateStr}, ${timeStr}`,
     `━━━━━━━━━━━━━━━━━━━━`,
     `💳 *GRAND TOTAL: ₹${grandTotal}*`,
@@ -65,7 +67,7 @@ export function formatBillWhatsAppMessage(params: {
     `${cleanUrl}`,
     `━━━━━━━━━━━━━━━━━━━━`,
     `⭐ *Rate Your Experience on Google:*`,
-    `https://www.google.com/search?q=White Bliss+Pure+Veg+Nashik`,
+    BRAND.googleReviewUrl,
     `━━━━━━━━━━━━━━━━━━━━`,
     `Thank you for dining with us! 🙏`
   ].join('\n');
@@ -82,14 +84,14 @@ export function formatReservationWhatsAppMessage(params: {
     `🎉 *RESERVATION CONFIRMED!* 🎉`,
     `━━━━━━━━━━━━━━━━━━━━`,
     `Hello *${guestName || 'Valued Guest'}*,`,
-    `Your table booking at *HOTEL WHITE BLISS* is confirmed! ✨`,
+    `Your table booking at *${BRAND.upperName}* is confirmed! ✨`,
     ``,
     `📅 *Date:* ${date}`,
     `⏰ *Time:* ${time}`,
     `👥 *Guests:* ${guests}`,
     `━━━━━━━━━━━━━━━━━━━━`,
-    `📍 *Address:* Dnyaneshwar Nagar, Pathardi Phata, Nashik 422009`,
-    `📞 *Helpdesk:* +91 7499934257`,
+    `📍 *Address:* ${BRAND.fullAddress}`,
+    `📞 *Helpdesk:* ${BRAND.phone}`,
     `━━━━━━━━━━━━━━━━━━━━`,
     `We look forward to hosting you! 🙏`
   ].join('\n');

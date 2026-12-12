@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND } from "@/lib/brand";
 import React, { useState, useEffect } from "react";
 import { clearMockDataOnce } from "@/lib/mockDataCleanup";
 import { 
@@ -1131,7 +1132,7 @@ export default function AttendoPage() {
 
   const handleWhatsAppSalarySlip = (member: StaffMember, payroll: any) => {
     const cleanPhone = member.phone.replace(/\D/g, "");
-    const msg = `*HOTEL WHITE BLISS — SALARY SLIP*\n` +
+    const msg = `*${BRAND.upperName} — SALARY SLIP*\n` +
       `--------------------------------\n` +
       `*Employee:* ${member.name} (${member.role})\n` +
       `*Period:* Till Day 15, ${new Date().toLocaleString("en-US", { month: "long", year: "numeric" })}\n` +
@@ -1149,9 +1150,9 @@ export default function AttendoPage() {
       `*(Projected Full Month Net: ₹${payroll.netSalary.toLocaleString("en-IN")} for ${payroll.payableDays}/30 Days)*\n` +
       `*Status:* ${isPayrollLocked ? 'APPROVED & PROCESSED' : 'CALCULATED'}\n` +
       `--------------------------------\n` +
-      `Hotel White Bliss Management.`;
+      `${BRAND.name} Management.`;
 
-    openWhatsApp(cleanPhone || "7499934257", msg);
+    openWhatsApp(cleanPhone || BRAND.rawPhone, msg);
     toast.success(`Salary slip opened for ${member.name}.`);
     logAction("Payslip Generated", `WhatsApp slip sent to ${member.name}`, "PAYROLL");
   };
@@ -1260,7 +1261,7 @@ export default function AttendoPage() {
                   Staff & Daily Attendance
                 </h1>
                 <span className="text-[11px] font-semibold tracking-wide uppercase px-2 py-0.5 rounded-md bg-zinc-100 text-zinc-600 border border-zinc-200">
-                  Hotel White Bliss
+                  {BRAND.name}
                 </span>
                 {isPayrollLocked && (
                   <span className="text-[11px] font-semibold tracking-wide uppercase px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/80 flex items-center gap-1">

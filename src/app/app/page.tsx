@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND } from "@/lib/brand";
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { 
@@ -45,7 +46,7 @@ export default function AppDownloadPage() {
     }
   };
 
-  const currentUrl = typeof window !== "undefined" ? window.location.origin : "https://food-qr-gilt.vercel.app";
+  const currentUrl = typeof window !== "undefined" ? window.location.origin : BRAND.siteUrl;
   const githubReleasesUrl = "https://github.com/ketanaryan/food-qr/releases/latest";
   const githubActionsUrl = "https://github.com/ketanaryan/food-qr/actions";
 
@@ -59,11 +60,11 @@ export default function AppDownloadPage() {
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 to-amber-700 p-0.5 shadow-lg flex-shrink-0">
             <div className="w-full h-full bg-zinc-950 rounded-[10px] flex items-center justify-center font-serif font-bold text-amber-400 text-sm">
-              HM
+              {BRAND.initials}
             </div>
           </div>
           <div>
-            <h1 className="font-semibold text-sm tracking-tight text-zinc-100">Hotel White Bliss</h1>
+            <h1 className="font-semibold text-sm tracking-tight text-zinc-100">{BRAND.name}</h1>
             <p className="text-[11px] text-zinc-400">Official Mobile App & POS Client</p>
           </div>
         </div>
@@ -88,7 +89,7 @@ export default function AppDownloadPage() {
           </div>
 
           <h2 className="text-3xl sm:text-5xl font-serif font-normal tracking-tight text-zinc-100">
-            Hotel White Bliss <br />
+            {BRAND.name} <br />
             <span className="italic font-light text-amber-400">Mobile App Suite</span>
           </h2>
 
@@ -115,7 +116,7 @@ export default function AppDownloadPage() {
               <div>
                 <h3 className="text-lg font-semibold text-zinc-100">PWA Web App (Android & iOS)</h3>
                 <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
-                  Adds full-screen Hotel White Bliss app icon directly to your home screen. Opens with 0 browser bars, full offline caching, and instantaneous loading.
+                  Adds full-screen {BRAND.name} app icon directly to your home screen. Opens with 0 browser bars, full offline caching, and instantaneous loading.
                 </p>
               </div>
 
@@ -273,7 +274,7 @@ export default function AppDownloadPage() {
 
       {/* Footer */}
       <footer className="border-t border-zinc-900 py-6 text-center text-xs text-zinc-600">
-        Hotel White Bliss · Complete Digital Restaurant Platform · Built for High-Performance Floor Operations
+        {BRAND.name} · Complete Digital Restaurant Platform · Built for High-Performance Floor Operations
       </footer>
     </div>
   );

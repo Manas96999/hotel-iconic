@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND } from "@/lib/brand";
 import { useBilling } from "@/lib/useBilling";
 import { acAmount } from "@/lib/billing";
 import ApprovalRequests from "@/components/common/ApprovalRequests";
@@ -110,10 +111,12 @@ export default function PetpoojaPOSPage() {
   const [orders, setOrders] = useState<any[]>([]);
   const [settledOrders, setSettledOrders] = useState<any[]>([]);
   const [menuItems, setMenuItems] = useState<any[]>(
-    DEFAULT_MENU_ITEMS.map((item: any) => ({
-      ...item,
-      short_code: item.short_code || generateShortCode(item.name),
-    }))
+    BRAND.useSampleMenu
+      ? DEFAULT_MENU_ITEMS.map((item: any) => ({
+          ...item,
+          short_code: item.short_code || generateShortCode(item.name),
+        }))
+      : []
   );
   const [loading, setLoading] = useState(true);
 
@@ -365,8 +368,8 @@ export default function PetpoojaPOSPage() {
       }
     } catch {}
 
-    // Resilient fallback to complete default menu
-    if (DEFAULT_MENU_ITEMS && DEFAULT_MENU_ITEMS.length > 0) {
+    // Resilient fallback to sample menu only when enabled
+    if (BRAND.useSampleMenu && DEFAULT_MENU_ITEMS && DEFAULT_MENU_ITEMS.length > 0) {
       const formatted = DEFAULT_MENU_ITEMS.map((d: any) => ({
         id: String(d.id),
         name: d.name,
@@ -917,10 +920,10 @@ export default function PetpoojaPOSPage() {
             </button>
           </div>
           <div class="text-center">
-            <div class="header-title">Hotel White Bliss</div>
-            <div class="header-sub">Dnyaneshwar Nagar, Pathardi Phata, Nashik 422009</div>
-            <div class="header-sub">GSTIN: 27AABCH1234F1Z5 • FSSAI: 11521045000123</div>
-            <div class="header-sub">Contact: +91 7499934257</div>
+            <div class="header-title">${escapeHtml(BRAND.name)}</div>
+            <div class="header-sub">${escapeHtml(BRAND.fullAddress)}</div>
+            ${(BRAND.gstin || BRAND.fssai) ? `<div class="header-sub">${escapeHtml([BRAND.gstin ? `GSTIN: ${BRAND.gstin}` : '', BRAND.fssai ? `FSSAI: ${BRAND.fssai}` : ''].filter(Boolean).join(' • '))}</div>` : ''}
+            <div class="header-sub">Contact: ${escapeHtml(BRAND.phone)}</div>
           </div>
           <div class="divider"></div>
           <div class="text-center bold" style="font-size: 12px; letter-spacing: 1.5px; margin: 2px 0;">TAX INVOICE</div>
@@ -1143,12 +1146,12 @@ export default function PetpoojaPOSPage() {
           {/* Brand & Status */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br from-[#A18D6D] to-[#6F624E] flex items-center justify-center font-black text-white text-sm sm:text-base shadow shrink-0">
-              WB
+              {BRAND.initials}
             </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
               <h1 className="font-playfair font-bold text-sm sm:text-base tracking-wide text-white truncate">
-                Hotel White Bliss
+                {BRAND.name}
               </h1>
               <span className="text-[9px] sm:text-[10px] font-black uppercase tracking-wider bg-[#A18D6D]/30 text-[#e8d5b5] border border-[#A18D6D]/40 px-1.5 sm:px-2 py-0.5 rounded">
                 POS

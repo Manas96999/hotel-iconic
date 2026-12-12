@@ -1,3 +1,4 @@
+import { BRAND } from '@/lib/brand';
 // Hybrid Persistent Inventory Management Engine (Supabase + Local JSON Fallback)
 import { readState, updateState } from '@/lib/appState';
 
@@ -1163,11 +1164,11 @@ export function generateWhatsAppPurchaseOrder(vendorPhone: string, vendorName: s
   const targetPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
   const itemsText = itemsList.map((i, idx) => `${idx + 1}. ${i.name} - ${i.neededQty} ${i.unit}`).join('%0A');
   
-  const text = `*HOTEL WHITE BLISS - URGENT PURCHASE ORDER*%0A%0A` +
+  const text = `*${BRAND.upperName} - URGENT PURCHASE ORDER*%0A%0A` +
     `Namaste ${encodeURIComponent(vendorName)},%0A` +
-    `Please supply the following ingredients urgently to Hotel White Bliss, Nashik:%0A%0A` +
+    `Please supply the following ingredients urgently to ${encodeURIComponent(BRAND.name)}, ${encodeURIComponent(BRAND.city)}:%0A%0A` +
     `${itemsText}%0A%0A` +
-    `_Sent via Hotel White Bliss Inventory Management Desk_`;
+    `_Sent via ${encodeURIComponent(BRAND.name)} Inventory Management Desk_`;
 
   return `https://wa.me/${targetPhone}?text=${text}`;
 }

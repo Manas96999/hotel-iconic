@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND } from "@/lib/brand";
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -205,7 +206,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 <span>Restricted Owner App</span>
               </div>
               <h1 className="text-xl sm:text-2xl font-bold font-serif text-white mt-2">
-                Hotel White Bliss
+                {BRAND.name}
               </h1>
               <p className="text-xs text-gray-400 mt-0.5">
                 Backoffice Executive Management Portal

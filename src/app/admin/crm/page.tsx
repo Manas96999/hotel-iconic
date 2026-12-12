@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND } from "@/lib/brand";
 import React, { useEffect, useState } from "react";
 import { Users, Phone, Calendar, Download, Search, Sparkles } from "lucide-react";
 import toast from "react-hot-toast";
@@ -132,7 +133,7 @@ export default function GuestCRMPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.setAttribute("download", `Hotel_White Bliss_Customer_Directory_${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute("download", `${BRAND.filePrefix}_Customer_Directory_${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -140,7 +141,7 @@ export default function GuestCRMPage() {
   };
 
   const sendWhatsAppOffer = (customer: Customer) => {
-    const text = `🎉 *Special Greetings from Hotel White Bliss!* 🎉\n━━━━━━━━━━━━━━━━━━━━\nHello *${customer.name}*,\nWe love having you as our guest! As a token of appreciation, we'd like to offer you an exclusive *10% OFF* on your next pure vegetarian dining experience with us.\n\n🍽️ Come enjoy your favorite dishes!\n📍 Hotel White Bliss, Sula Vineyard Road, opp. Podar School, Nashik\n📞 Table Booking / Inquiry: +91 7499934257\n━━━━━━━━━━━━━━━━━━━━\nWe look forward to hosting you again soon! 🙏`;
+    const text = `🎉 *Special Greetings from ${BRAND.name}!* 🎉\n━━━━━━━━━━━━━━━━━━━━\nHello *${customer.name}*,\nWe love having you as our guest! As a token of appreciation, we'd like to offer you an exclusive *10% OFF* on your next dining experience with us.\n\n🍽️ Come enjoy your favorite dishes!\n📍 ${BRAND.name}, ${BRAND.fullAddress}\n📞 Table Booking / Inquiry: ${BRAND.phone}\n━━━━━━━━━━━━━━━━━━━━\nWe look forward to hosting you again soon! 🙏`;
     openWhatsApp(customer.phone, text);
   };
 

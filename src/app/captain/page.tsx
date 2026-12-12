@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND } from "@/lib/brand";
 import { useBilling } from "@/lib/useBilling";
 import { acAmount } from "@/lib/billing";
 import ApprovalRequests from "@/components/common/ApprovalRequests";
@@ -44,7 +45,7 @@ export default function CaptainPortal() {
   const [captainsList, setCaptainsList] = useState<string[]>(DEFAULT_CAPTAINS);
   const [selectedCaptain, setSelectedCaptain] = useState<string>(DEFAULT_CAPTAINS[0]);
   const [selectedTable, setSelectedTable] = useState<string | null>(null);
-  const [menuItems, setMenuItems] = useState<any[]>(DEFAULT_MENU_ITEMS);
+  const [menuItems, setMenuItems] = useState<any[]>(BRAND.useSampleMenu ? DEFAULT_MENU_ITEMS : []);
   const [statusFilter, setStatusFilter] = useState<"ALL" | "FREE" | "OCCUPIED" | "BILLING">("ALL");
   const [loading, setLoading] = useState(true);
   const [callingTables, setCallingTables] = useState<string[]>([]);
@@ -194,8 +195,8 @@ export default function CaptainPortal() {
       }
     } catch {}
 
-    // Resilient fallback to complete default menu catalog
-    if (DEFAULT_MENU_ITEMS && DEFAULT_MENU_ITEMS.length > 0) {
+    // Resilient fallback to sample menu catalog only when enabled
+    if (BRAND.useSampleMenu && DEFAULT_MENU_ITEMS && DEFAULT_MENU_ITEMS.length > 0) {
       const formatted = DEFAULT_MENU_ITEMS.map((d: any) => ({
         id: d.id,
         name: d.name,
@@ -596,7 +597,7 @@ export default function CaptainPortal() {
                   LIVE
                 </span>
               </h1>
-              <p className="hidden sm:block text-[11px] text-gray-400">Hotel White Bliss • Waiter POS</p>
+              <p className="hidden sm:block text-[11px] text-gray-400">{BRAND.name} • Waiter POS</p>
             </div>
           </div>
 

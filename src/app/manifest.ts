@@ -1,10 +1,11 @@
+import { BRAND } from '@/lib/brand';
 import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'Hotel White Bliss — Digital Restaurant & POS',
-    short_name: 'Hotel White Bliss',
-    description: 'Hotel White Bliss 360° Digital Restaurant System — Captain Ordering, Cashier Billing, Kitchen KDS & Attendo Payroll',
+    name: `${BRAND.name} — Digital Restaurant & POS`,
+    short_name: BRAND.shortName,
+    description: `${BRAND.name} 360° Digital Restaurant System — Captain Ordering, Cashier Billing, Kitchen KDS & Payroll`,
     start_url: '/',
     id: '/',
     scope: '/',
