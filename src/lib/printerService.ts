@@ -6,6 +6,7 @@ export interface PrinterSettings {
   kitchenPrinter: string;
   billingPrinter: string;
   silentBridgeEnabled: boolean;
+  printKotAtBillingCounter: boolean;
 }
 
 export type PrintType = "kot" | "bill";
@@ -17,96 +18,141 @@ export const DEFAULT_PRINTER_SETTINGS: PrinterSettings = {
   kitchenPrinter: "Kitchen_Printer",
   billingPrinter: "Billing_Printer",
   silentBridgeEnabled: false,
+  printKotAtBillingCounter: true,
 };
 
 const STORAGE_KEY = "wb_printer_settings";
-const PRINTED_KOT_STORAGE_KEY = "wb_printed_kot_keys";
-const MAX_TRACKED_KOTS = 150;
-const printedKotMemory = new Set<string>();
+const KOT_PRINT_TRACKER_KEY = "wb_kot_print_tracker_v1";
+const POS_KOT_INTENTS_KEY = "wb_pos_kot_intents_v1";
+const KOT_PRINT_PENDING_TTL_MS = 2 * 60 * 1000;
+const KOT_PRINT_RETRY_DELAY_MS = 30 * 1000;
+const POS_KOT_INTENT_TTL_MS = 3 * 60 * 1000;
 let qzSecurityConfigured = false;
 
-function buildOrderPrintKeys(
-  orderId?: string | number | null,
-  orderNumber?: string | number | null,
-): string[] {
-  const keys: string[] = [];
-  if (orderId !== undefined && orderId !== null && String(orderId).trim()) {
-    keys.push(`id:${String(orderId).trim()}`);
+type KotPrintRecord = {
+  state: "pending" | "printed" | "failed";
+  updatedAt: number;
+  retryAt?: number;
+  kitchenPrinted?: boolean;
+  billingPrinted?: boolean;
+};
+
+function readKotPrintTracker(): Record<string, KotPrintRecord> {
+  if (typeof window === "undefined") return {};
+  try {
+    const value = JSON.parse(localStorage.getItem(KOT_PRINT_TRACKER_KEY) || "{}");
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  } catch {
+    return {};
   }
-  if (orderNumber !== undefined && orderNumber !== null && String(orderNumber).trim()) {
-    keys.push(`num:${String(orderNumber).trim()}`);
-  }
-  return keys;
 }
 
-/**
- * Claims an order for automatic KOT printing once per browser (shared across /pos and /kitchen tabs).
- * Returns false if this order was already claimed so duplicate slips are never printed.
- */
-export function claimKotPrint(
-  orderId?: string | number | null,
-  orderNumber?: string | number | null,
-): boolean {
-  const keys = buildOrderPrintKeys(orderId, orderNumber);
-  if (keys.length === 0) return true;
-
-  let stored: string[] = [];
-  if (typeof window !== "undefined") {
-    try {
-      const raw = localStorage.getItem(PRINTED_KOT_STORAGE_KEY);
-      const parsed = raw ? JSON.parse(raw) : [];
-      if (Array.isArray(parsed)) stored = parsed.map((k) => String(k));
-    } catch {}
+function writeKotPrintRecord(orderId: string, record: KotPrintRecord): void {
+  if (typeof window === "undefined") return;
+  try {
+    const records = readKotPrintTracker();
+    records[orderId] = record;
+    const recent = Object.entries(records)
+      .sort((a, b) => b[1].updatedAt - a[1].updatedAt)
+      .slice(0, 500);
+    localStorage.setItem(KOT_PRINT_TRACKER_KEY, JSON.stringify(Object.fromEntries(recent)));
+  } catch (err) {
+    console.warn("KOT print tracker could not be saved:", err);
   }
+}
 
-  if (keys.some((k) => printedKotMemory.has(k) || stored.includes(k))) {
+export function shouldRetryKotPrint(orderId: string | number): boolean {
+  const record = readKotPrintTracker()[String(orderId)];
+  return record?.state === "failed" && Number(record.retryAt || 0) <= Date.now();
+}
+
+export function shouldAttemptKotPrint(orderId: string | number): boolean {
+  const record = readKotPrintTracker()[String(orderId)];
+  if (!record) return true;
+  if (record.state === "printed") return false;
+  if (record.state === "pending" && Date.now() - record.updatedAt < KOT_PRINT_PENDING_TTL_MS) return false;
+  return record.state === "failed" && Number(record.retryAt || 0) <= Date.now();
+}
+
+export function registerPosKotIntent(clientKey: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const now = Date.now();
+    const raw = JSON.parse(localStorage.getItem(POS_KOT_INTENTS_KEY) || "{}");
+    const intents = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    for (const [key, timestamp] of Object.entries(intents)) {
+      if (now - Number(timestamp) > POS_KOT_INTENT_TTL_MS) delete intents[key];
+    }
+    intents[clientKey] = now;
+    localStorage.setItem(POS_KOT_INTENTS_KEY, JSON.stringify(intents));
+  } catch (err) {
+    console.warn("POS KOT intent could not be saved:", err);
+  }
+}
+
+export function clearPosKotIntent(clientKey: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = JSON.parse(localStorage.getItem(POS_KOT_INTENTS_KEY) || "{}");
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      delete raw[clientKey];
+      localStorage.setItem(POS_KOT_INTENTS_KEY, JSON.stringify(raw));
+    }
+  } catch {}
+}
+
+export function hasPosKotIntent(clientKey: unknown): boolean {
+  if (typeof window === "undefined" || !clientKey) return false;
+  try {
+    const raw = JSON.parse(localStorage.getItem(POS_KOT_INTENTS_KEY) || "{}");
+    const timestamp = Number(raw?.[String(clientKey)] || 0);
+    return timestamp > 0 && Date.now() - timestamp <= POS_KOT_INTENT_TTL_MS;
+  } catch {
     return false;
   }
+}
 
-  for (const k of keys) printedKotMemory.add(k);
-  if (typeof window !== "undefined") {
-    try {
-      const next = [...stored, ...keys].slice(-MAX_TRACKED_KOTS);
-      localStorage.setItem(PRINTED_KOT_STORAGE_KEY, JSON.stringify(next));
-    } catch {}
-  }
+function claimKotPrint(orderId: string): boolean {
+  const records = readKotPrintTracker();
+  const record = records[orderId];
+  const now = Date.now();
+  if (record?.state === "printed") return false;
+  if (record?.state === "pending" && now - record.updatedAt < KOT_PRINT_PENDING_TTL_MS) return false;
+  if (record?.state === "failed" && Number(record.retryAt || 0) > now) return false;
+  writeKotPrintRecord(orderId, { ...record, state: "pending", updatedAt: now });
   return true;
 }
 
-/**
- * Extracts food items and kitchen notes from an order row for KOT printing (no prices).
- */
-export function buildKotPayloadFromOrder(order: any, returnPath: string): KotPayload {
-  let items: any[] = [];
-  try {
-    items = typeof order?.items === "string" ? JSON.parse(order.items) : order?.items;
-  } catch {}
-  if (!Array.isArray(items)) items = [];
-
-  const notes = items.find((i: any) => i?.id === "NOTE")?.name || "";
-  const foodItems = items
-    .filter(
-      (i: any) =>
-        i &&
-        i.id !== "NOTE" &&
-        i.id !== "SETTLEMENT_INFO" &&
-        i.id !== "PAYMENT_METHOD" &&
-        i.id !== "CUSTOMER_INFO",
-    )
-    .map((i: any) => ({
-      name: String(i.name || "Dish"),
-      qty: Number(i.qty || 1),
-      price: Number(i.price || 0),
-    }));
-
-  return {
-    orderNumber: order?.order_number || order?.id || "",
-    tableNumber: String(order?.table_number || ""),
-    items: foodItems,
-    notes,
-    timestamp: order?.created_at,
-    returnPath,
+function markKotDestinationPrinted(orderId: string, destination: "kitchen" | "billing"): void {
+  const current = readKotPrintTracker()[orderId] || { state: "pending" as const, updatedAt: Date.now() };
+  const updated: KotPrintRecord = {
+    ...current,
+    state: "pending",
+    updatedAt: Date.now(),
+    ...(destination === "kitchen" ? { kitchenPrinted: true } : { billingPrinted: true }),
   };
+  if (updated.kitchenPrinted && updated.billingPrinted) {
+    updated.state = "printed";
+    delete updated.retryAt;
+  }
+  writeKotPrintRecord(orderId, updated);
+}
+
+function markKotPrintFailed(orderId: string): void {
+  const now = Date.now();
+  const current = readKotPrintTracker()[orderId] || { updatedAt: now };
+  writeKotPrintRecord(orderId, {
+    ...current,
+    state: "failed",
+    updatedAt: now,
+    retryAt: now + KOT_PRINT_RETRY_DELAY_MS,
+  });
+}
+
+function completeKotPrint(orderId: string): void {
+  const now = Date.now();
+  const current = readKotPrintTracker()[orderId] || { updatedAt: now };
+  writeKotPrintRecord(orderId, { ...current, state: "printed", updatedAt: now, retryAt: undefined });
 }
 
 function getErrorMessage(err: unknown): string {
@@ -133,6 +179,7 @@ export function loadPrinterSettings(): PrinterSettings {
         String(parsed.billingPrinter || DEFAULT_PRINTER_SETTINGS.billingPrinter).trim() ||
         DEFAULT_PRINTER_SETTINGS.billingPrinter,
       silentBridgeEnabled: Boolean(parsed.silentBridgeEnabled),
+      printKotAtBillingCounter: parsed.printKotAtBillingCounter !== false,
     };
   } catch {
     return { ...DEFAULT_PRINTER_SETTINGS };
@@ -144,6 +191,7 @@ export function savePrinterSettings(settings: PrinterSettings): PrinterSettings 
     kitchenPrinter: settings.kitchenPrinter.trim() || DEFAULT_PRINTER_SETTINGS.kitchenPrinter,
     billingPrinter: settings.billingPrinter.trim() || DEFAULT_PRINTER_SETTINGS.billingPrinter,
     silentBridgeEnabled: Boolean(settings.silentBridgeEnabled),
+    printKotAtBillingCounter: settings.printKotAtBillingCounter !== false,
   };
   if (typeof window !== "undefined") {
     try {
@@ -262,14 +310,16 @@ export async function detectQzPrinters(): Promise<string[]> {
 export async function printViaQZTray(
   type: PrintType,
   printData: QzPrintData,
-  targetPrinterName?: string,
-  printerLabel?: string,
+  destination?: "kitchen" | "billing",
 ): Promise<void> {
   const settings = loadPrinterSettings();
-  const resolvedPrinterName =
-    (targetPrinterName && targetPrinterName.trim()) ||
-    (type === "kot" ? settings.kitchenPrinter : settings.billingPrinter);
-  const resolvedLabel = printerLabel || (type === "kot" ? "Kitchen" : "Billing");
+  const resolvedDestination = destination || (type === "kot" ? "kitchen" : "billing");
+  if (type === "bill" && resolvedDestination !== "billing") {
+    throw new Error("Final bills can only be routed to the Billing Printer");
+  }
+  const resolvedPrinterName = resolvedDestination === "kitchen"
+    ? settings.kitchenPrinter
+    : settings.billingPrinter;
 
   try {
     const qz = await getQzTray();
@@ -278,7 +328,7 @@ export async function printViaQZTray(
     }
 
     // Resolve from the complete printer list and require an exact match. Never let a
-    // missing target silently resolve to the wrong physical printer.
+    // missing target silently resolve to the other station's printer.
     const availablePrinters = await qz.printers.find();
     const printerList = Array.isArray(availablePrinters)
       ? availablePrinters.map((printer: unknown) => String(printer))
@@ -290,7 +340,7 @@ export async function printViaQZTray(
     );
     if (!foundPrinter) {
       throw new Error(
-        `Configured ${resolvedLabel} printer "${resolvedPrinterName}" was not found. Print cancelled to prevent routing to another printer.`,
+        `Configured ${type === "kot" ? "Kitchen" : "Billing"} printer "${resolvedPrinterName}" was not found. Print cancelled to prevent routing to another printer.`,
       );
     }
 
@@ -457,26 +507,20 @@ export function buildKitchenKotHtml(payload: KotPayload): string {
 /**
  * Job 2 (target: "BILLING") - Browser HTML 80mm fallback:
  * Clean 80mm thermal Billing/Counter KOT copy containing Order/KOT number,
- * Table number, Timestamp, Items, Quantities, Unit prices, and Subtotal.
+ * Table number, Timestamp, item names, quantities, and notes only. No prices or amounts.
  */
 export function buildBillingKotHtml(payload: KotPayload): string {
   const tableLabel = formatTableLabel(payload.tableNumber);
   const timeStr = formatTimestamp(payload.timestamp);
-  const subtotal = computeKotSubtotal(payload.items);
   const returnPath = payload.returnPath || "/pos";
 
   const rows = payload.items
     .map((item) => {
-      const unitPrice = Number(item.price) || 0;
       const qty = Number(item.qty) || 0;
-      const lineTotal = unitPrice * qty;
       return `
-      <div style="display:flex; justify-content:space-between; align-items:flex-start; font-size:12px; padding:5px 0; border-bottom:1px dashed #ccc;">
-        <div style="flex:1; padding-right:6px;">
-          <div style="font-weight:700;">${escapeHtml(qty)} x ${escapeHtml(item.name)}</div>
-          <div style="font-size:10px; color:#555;">@ ₹${unitPrice.toFixed(0)}</div>
-        </div>
-        <span style="font-weight:800; white-space:nowrap;">₹${lineTotal.toFixed(0)}</span>
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; font-size:15px; font-weight:800; padding:6px 0; border-bottom:1px dashed #ccc;">
+        <span style="flex:1; padding-right:8px;">${escapeHtml(item.name)}</span>
+        <span style="font-size:16px; white-space:nowrap;">x${escapeHtml(qty)}</span>
       </div>`;
     })
     .join("");
@@ -516,16 +560,7 @@ export function buildBillingKotHtml(payload: KotPayload): string {
       <span>${payload.captain ? `Captain: ${escapeHtml(payload.captain)}` : "Station: BILLING"}</span>
     </div>
     <div class="divider"></div>
-    <div style="display:flex; justify-content:space-between; font-size:10px; font-weight:bold; text-transform:uppercase; color:#444; padding-bottom:3px; border-bottom:1px solid #000;">
-      <span>Item / Rate</span>
-      <span>Amount</span>
-    </div>
     <div style="margin: 4px 0;">${rows}</div>
-    <div class="divider"></div>
-    <div style="display:flex; justify-content:space-between; font-weight:900; font-size:15px; padding:4px 0;">
-      <span>SUBTOTAL</span>
-      <span>₹${subtotal.toFixed(0)}</span>
-    </div>
     ${
       payload.notes
         ? `
@@ -587,12 +622,11 @@ export function buildKitchenEscPosText(payload: KotPayload): string {
 }
 
 /**
- * 80mm ESC/POS raw text payload for Billing Counter Printer (includes unit prices & subtotal + paper cut \x1D\x56\x00)
+ * 80mm ESC/POS raw text payload for Billing Counter KOT (no prices, includes paper cut \x1D\x56\x00)
  */
 export function buildBillingEscPosText(payload: KotPayload): string {
   const tableLabel = formatTableLabel(payload.tableNumber);
   const timeStr = formatTimestamp(payload.timestamp);
-  const subtotal = computeKotSubtotal(payload.items);
   const lines = [
     "\x1B\x40", // ESC @ initialize printer
     "     *** COUNTER KOT COPY ***",
@@ -602,14 +636,7 @@ export function buildBillingEscPosText(payload: KotPayload): string {
     `Time: ${timeStr}`,
     payload.captain ? `Captain: ${payload.captain}` : "",
     "------------------------------------------",
-    ...payload.items.map((i) => {
-      const unitPrice = Number(i.price) || 0;
-      const qty = Number(i.qty) || 0;
-      const total = unitPrice * qty;
-      return `${qty}x ${i.name} @ Rs.${unitPrice} = Rs.${total}`;
-    }),
-    "------------------------------------------",
-    `SUBTOTAL:                         Rs.${subtotal}`,
+    ...payload.items.map((i) => `${i.name}  x${i.qty}`),
     ...(payload.notes ? [`Note: ${payload.notes}`] : []),
     "------------------------------------------",
     "     Billing Counter Provisional Copy",
@@ -632,22 +659,22 @@ function buildFinalBillEscPosText(payload: FinalBillPayload): string {
     `BILL #${payload.invoiceNumber}`,
     `${tableLabel} | ${timeStr}`,
     "------------------------------------------",
-    "ITEM                 QTY  RATE     AMOUNT",
+    "ITEM             QTY   RATE      AMT",
     ...payload.items.map((item) => {
       const qty = Number(item.qty) || 0;
       const rate = Number(item.price) || 0;
       const amount = qty * rate;
-      return `${item.name.slice(0, 20).padEnd(20)} ${String(qty).padStart(3)} ${rate.toFixed(2).padStart(8)} ${amount.toFixed(2).padStart(9)}`;
+      return `${item.name.slice(0, 14).padEnd(14)} ${String(qty).padStart(3)} ${rate.toFixed(2).padStart(7)} ${amount.toFixed(2).padStart(9)}`;
     }),
     "------------------------------------------",
-    `SUBTOTAL:                         Rs.${payload.subtotal.toFixed(2)}`,
-    ...(discount > 0 ? [`DISCOUNT:                         -Rs.${discount.toFixed(2)}`] : []),
-    ...(tax > 0 ? [`GST/TAX:                           Rs.${tax.toFixed(2)}`] : []),
+    `SUBTOTAL:${`Rs.${payload.subtotal.toFixed(2)}`.padStart(29)}`,
+    ...(discount > 0 ? [`DISCOUNT:${`-Rs.${discount.toFixed(2)}`.padStart(29)}`] : []),
+    ...(tax > 0 ? [`GST/TAX:${`Rs.${tax.toFixed(2)}`.padStart(31)}`] : []),
     ...(serviceCharge > 0
-      ? [`SERVICE CHARGE:                   Rs.${serviceCharge.toFixed(2)}`]
+      ? [`SERVICE CHARGE:${`Rs.${serviceCharge.toFixed(2)}`.padStart(24)}`]
       : []),
     "------------------------------------------",
-    `GRAND TOTAL:                      Rs.${payload.grandTotal.toFixed(2)}`,
+    `GRAND TOTAL:${`Rs.${payload.grandTotal.toFixed(2)}`.padStart(26)}`,
     ...(payload.paymentMethod ? [`PAYMENT: ${payload.paymentMethod}`] : []),
     "------------------------------------------",
     "       Thank you! Please visit again!",
@@ -672,17 +699,17 @@ export function buildFinalBillHtml(payload: FinalBillPayload): string {
     .join("");
 
   return `<!DOCTYPE html><html><head><title>Customer Bill ${escapeHtml(payload.invoiceNumber)}</title><style>
-    @page { margin:0; size:80mm auto } body{font-family:monospace;width:72mm;margin:0 auto;padding:10px;font-size:12px;color:#000}
+    @page { margin:0; size:80mm auto } *{box-sizing:border-box} html,body{width:100%;max-width:100%;overflow-x:hidden;background:#fff} body{font-family:monospace;width:76mm;max-width:100%;margin:0 auto;padding:3mm 2.5mm;font-size:11px;color:#000;overflow:hidden}
     .center{text-align:center}.bold{font-weight:bold}.divider{border-top:1px dashed #000;margin:8px 0}
-    table{width:100%;border-collapse:collapse} th,td{padding:3px 0} th{border-top:1px dashed #000;border-bottom:1px dashed #000}
-    .row{display:flex;justify-content:space-between;margin:3px 0}.total{font-size:16px;font-weight:bold}
+    table{width:100%;max-width:100%;table-layout:fixed;border-collapse:collapse;font-size:10px} th,td{padding:3px 0;overflow-wrap:anywhere} th:not(:first-child),td:not(:first-child){white-space:nowrap;text-align:right} th{border-top:1px dashed #000;border-bottom:1px dashed #000}
+    .row{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:2mm;width:100%;margin:3px 0}.row span:first-child{min-width:0;overflow-wrap:anywhere}.row span:last-child{text-align:right;white-space:nowrap}.total{font-size:14px;font-weight:bold}
   </style></head><body>
     <div class="center bold" style="font-size:18px">${escapeHtml(BRAND.upperName)}</div>
     <div class="divider"></div>
     <div class="center bold">CUSTOMER BILL</div>
     <div class="row"><span>Bill #${escapeHtml(payload.invoiceNumber)}</span><span>${escapeHtml(tableLabel)}</span></div>
     <div class="row"><span>Timestamp</span><span>${escapeHtml(timeStr)}</span></div><div class="divider"></div>
-    <table><thead><tr><th>Item</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead><tbody>${rows}</tbody></table>
+    <table><colgroup><col style="width:45%"><col style="width:12%"><col style="width:18%"><col style="width:25%"></colgroup><thead><tr><th style="text-align:left">Item</th><th>Qty</th><th>Rate</th><th>Amt</th></tr></thead><tbody>${rows}</tbody></table>
     <div class="divider"></div>
     <div class="row"><span>Subtotal</span><span>₹${payload.subtotal.toFixed(2)}</span></div>
     ${discount > 0 ? `<div class="row"><span>Discount</span><span>-₹${discount.toFixed(2)}</span></div>` : ""}
@@ -778,66 +805,76 @@ export function showManualReprintToast(
   );
 }
 
-/**
- * Dispatches an item-and-quantity KOT (no prices / no billing KOT) to both the configured
- * Kitchen Printer and the POS / Billing Counter Printer (deduplicated when both share one name).
- */
+/** Dispatches one deduplicated KOT to the Kitchen Printer and optional Billing copy. */
 export async function dispatchKitchenKotPrint(
   payload: KotPayload,
-  type: "kot" = "kot",
-): Promise<{ kitchenOk: boolean; posOk?: boolean }> {
+  type: "kot",
+  orderId: string | number,
+): Promise<{ kitchenOk: boolean; duplicate?: boolean }> {
   const settings = loadPrinterSettings();
   const kitchenHtml = buildKitchenKotHtml(payload);
+  const billingHtml = buildBillingKotHtml(payload);
+  const printId = String(orderId);
+  const samePhysicalPrinter = settings.kitchenPrinter.trim().toLowerCase() === settings.billingPrinter.trim().toLowerCase();
+  const billingCopyRequired = settings.printKotAtBillingCounter && !samePhysicalPrinter;
 
-  if (settings.silentBridgeEnabled) {
-    const escPosText = buildKitchenEscPosText(payload);
-    const targets: Array<{ name: string; label: string; kind: "kitchen" | "pos" }> = [];
-    const kitchenName = settings.kitchenPrinter.trim();
-    const posName = settings.billingPrinter.trim();
+  if (!claimKotPrint(printId)) {
+    return { kitchenOk: true, duplicate: true };
+  }
 
-    if (kitchenName) {
-      targets.push({ name: kitchenName, label: "Kitchen Printer", kind: "kitchen" });
-    }
-    if (posName && posName.toLowerCase() !== kitchenName.toLowerCase()) {
-      targets.push({ name: posName, label: "POS Printer", kind: "pos" });
-    }
+  const previous = readKotPrintTracker()[printId];
+  let kitchenOk = Boolean(previous?.kitchenPrinted);
+  let billingOk = Boolean(previous?.billingPrinted) || !billingCopyRequired;
+  let currentDestination: "kitchen" | "billing" = kitchenOk ? "billing" : "kitchen";
 
-    const succeeded: string[] = [];
-    let kitchenOk = false;
-    let posOk = posName.toLowerCase() === kitchenName.toLowerCase();
-
-    for (const target of targets) {
-      try {
-        await printViaQZTray(type, escPosText, target.name, target.label);
-        succeeded.push(target.name);
-        if (target.kind === "kitchen") kitchenOk = true;
-        else posOk = true;
-      } catch (err) {
-        console.error(`${target.label} KOT printing failed:`, err);
-        const errorMessage = getErrorMessage(err);
-        toast.error(
-          `KOT failed on ${target.label} "${target.name}": ${errorMessage}`,
-          { duration: 6000 },
-        );
+  try {
+    if (!kitchenOk) {
+      currentDestination = "kitchen";
+      if (settings.silentBridgeEnabled) {
+        await printViaQZTray(type, buildKitchenEscPosText(payload), "kitchen");
+      } else if (!openBrowserPrintWindow(kitchenHtml)) {
+        throw new Error("Please allow popups to print Kitchen KOT");
       }
+      markKotDestinationPrinted(printId, "kitchen");
+      kitchenOk = true;
     }
 
-    if (succeeded.length > 0) {
-      toast.success(`KOT sent via QZ Tray to ${succeeded.join(" & ")}`, {
+    if (billingCopyRequired && !billingOk) {
+      currentDestination = "billing";
+      if (settings.silentBridgeEnabled) {
+        await printViaQZTray(type, buildBillingEscPosText(payload), "billing");
+      } else if (!openBrowserPrintWindow(billingHtml)) {
+        throw new Error("Please allow popups to print Billing Counter KOT");
+      }
+      markKotDestinationPrinted(printId, "billing");
+      billingOk = true;
+    } else if (!billingOk) {
+      // Same physical printer or the optional counter copy is disabled.
+      markKotDestinationPrinted(printId, "billing");
+      billingOk = true;
+    }
+
+    if (kitchenOk && billingOk) {
+      completeKotPrint(printId);
+      const targets = billingCopyRequired
+        ? `${settings.kitchenPrinter} and ${settings.billingPrinter}`
+        : settings.kitchenPrinter;
+      toast.success(`KOT copies sent via ${settings.silentBridgeEnabled ? "QZ Tray" : "browser printing"} to ${targets}`, {
         icon: "🖨️",
         duration: 2500,
       });
     }
-
-    return { kitchenOk: kitchenOk || posOk, posOk };
+    return { kitchenOk };
+  } catch (err) {
+    markKotPrintFailed(printId);
+    console.error(`KOT ${currentDestination} copy printing failed:`, err);
+    const printerName = currentDestination === "kitchen" ? settings.kitchenPrinter : settings.billingPrinter;
+    toast.error(
+      `KOT ${currentDestination === "kitchen" ? "Kitchen" : "Billing Counter"} copy failed. Check printer "${printerName}": ${getErrorMessage(err)}`,
+      { duration: 6000 },
+    );
+    return { kitchenOk: currentDestination === "billing" && kitchenOk };
   }
-
-  const kitchenOk = openBrowserPrintWindow(kitchenHtml);
-  if (!kitchenOk) {
-    toast.error("Please allow popups to print Kitchen KOT");
-  }
-
-  return { kitchenOk };
 }
 
 export async function printFinalCustomerBill(

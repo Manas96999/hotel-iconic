@@ -168,6 +168,38 @@ export function PrinterSettingsPanel({ onSaved }: { onSaved?: (settings: Printer
         )}
       </section>
 
+      {/* Optional Billing Counter copy of every KOT */}
+      <section className="bg-white rounded-2xl border border-[#e8e1d6] p-4 sm:p-5 shadow-2xs">
+        <div className="flex items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h3 className="font-bold text-gray-900 text-sm sm:text-base">Print Copy of KOT at Billing Counter</h3>
+            <p className="text-xs sm:text-sm text-gray-500">
+              Sends one KOT copy to the Billing Printer when it differs from the Kitchen Printer.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const next = { ...settings, printKotAtBillingCounter: !settings.printKotAtBillingCounter };
+              setSettings(next);
+              savePrinterSettings(next);
+            }}
+            className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+              settings.printKotAtBillingCounter ? "bg-emerald-600" : "bg-gray-300"
+            }`}
+            role="switch"
+            aria-checked={settings.printKotAtBillingCounter}
+            aria-label="Print Copy of KOT at Billing Counter"
+          >
+            <span
+              className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                settings.printKotAtBillingCounter ? "translate-x-5" : "translate-x-0"
+              }`}
+            />
+          </button>
+        </div>
+      </section>
+
       {/* Station 1: Kitchen Printer */}
       <section className="bg-white rounded-2xl border border-[#e8e1d6] p-4 sm:p-5 space-y-3 shadow-2xs">
         <div className="flex items-center gap-2">
@@ -179,7 +211,7 @@ export function PrinterSettingsPanel({ onSaved }: { onSaved?: (settings: Printer
               Kitchen Printer Target
             </h3>
             <p className="text-xs text-gray-500">
-              Prints Kitchen KOT ONLY when order is punched.
+              Prints the Kitchen KOT copy when an order is punched.
             </p>
           </div>
         </div>
@@ -235,7 +267,7 @@ export function PrinterSettingsPanel({ onSaved }: { onSaved?: (settings: Printer
               Billing Counter Printer Target
             </h3>
             <p className="text-xs text-gray-500">
-              Prints Final Customer Bill ONLY when bill is generated.
+              Prints final bills and the optional KOT counter copy.
             </p>
           </div>
         </div>
