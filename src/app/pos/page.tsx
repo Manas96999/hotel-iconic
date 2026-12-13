@@ -25,7 +25,12 @@ import { TableSection, DEFAULT_TABLE_SECTIONS, extractAllTableNumbers, getSectio
 import { openWhatsApp, formatBillWhatsAppMessage } from "@/lib/whatsapp";
 import StationSecurityGuard, { lockCurrentStation } from "@/components/common/StationSecurityGuard";
 import PrinterSettingsModal from "@/components/common/PrinterSettingsModal";
-import { printFinalCustomerBill } from "@/lib/printerService";
+import {
+  printFinalCustomerBill,
+  dispatchKitchenKotPrint,
+  buildKotPayloadFromOrder,
+  claimKotPrint,
+} from "@/lib/printerService";
 import { generateShortCode } from "@/lib/menuSource";
 
 const DEFAULT_CAPTAINS = [
@@ -123,9 +128,11 @@ export default function PetpoojaPOSPage() {
   // Digital Clock
   const [currentTime, setCurrentTime] = useState<string>("");
 
-  // Audio Alerts (Default ON for live restaurant floor)
+  // Audio Alerts & Auto-KOT Printing (Default ON for live restaurant floor)
   const [audioEnabled, setAudioEnabled] = useState(true);
   const audioEnabledRef = useRef(true);
+  const [autoPrintKOT, setAutoPrintKOT] = useState(true);
+  const autoPrintKOTRef = useRef(true);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   // Selected Active Punching Context
@@ -228,17 +235,25 @@ export default function PetpoojaPOSPage() {
     return () => clearInterval(timer);
   }, []);
 
-  // Sync Audio ref & persistent preference
+  // Sync Audio & Auto-KOT refs & persistent preferences
   useEffect(() => {
     const saved = typeof window !== 'undefined' ? localStorage.getItem('wb_pos_audio_enabled') : null;
     if (saved !== null) {
       setAudioEnabled(saved === 'true');
+    }
+    const savedPrint = typeof window !== 'undefined' ? localStorage.getItem('wb_pos_auto_kot') : null;
+    if (savedPrint !== null) {
+      setAutoPrintKOT(savedPrint === 'true');
     }
   }, []);
 
   useEffect(() => {
     audioEnabledRef.current = audioEnabled;
   }, [audioEnabled]);
+
+  useEffect(() => {
+    autoPrintKOTRef.current = autoPrintKOT;
+  }, [autoPrintKOT]);
 
   // Auto-unlock browser audio context on first screen interaction
   useEffect(() => {
@@ -300,6 +315,7 @@ export default function PetpoojaPOSPage() {
   }, []);
 
   const billingSeenRef = React.useRef<Set<string> | null>(null);
+  const knownReceivedOrderIdsRef = React.useRef<Set<string> | null>(null);
 
   const fetchOrders = async () => {
     try {
@@ -307,6 +323,26 @@ export default function PetpoojaPOSPage() {
       if (res.ok) {
         const json = await res.json();
         if (json.success && Array.isArray(json.orders)) {
+          // Auto-print incoming Captain / approved QR KOTs on both Kitchen & POS printers
+          const receivedNow = new Set<string>(
+            json.orders.filter((o: any) => o.status === 'received').map((o: any) => String(o.id))
+          );
+          if (knownReceivedOrderIdsRef.current) {
+            for (const o of [...json.orders].reverse()) {
+              if (
+                o.status === 'received' &&
+                !knownReceivedOrderIdsRef.current.has(String(o.id)) &&
+                autoPrintKOTRef.current &&
+                claimKotPrint(o.id, o.order_number)
+              ) {
+                dispatchKitchenKotPrint(buildKotPayloadFromOrder(o, '/pos'), 'kot').catch((err) =>
+                  console.error('POS auto KOT print error:', err)
+                );
+              }
+            }
+          }
+          knownReceivedOrderIdsRef.current = receivedNow;
+
           // Chime when a table newly requests the bill (replaces the old realtime listener)
           const billingNow = new Set<string>(json.orders.filter((o: any) => o.status === 'billing').map((o: any) => String(o.id)));
           if (billingSeenRef.current) {
@@ -560,8 +596,8 @@ export default function PetpoojaPOSPage() {
   const serviceCharge = applyServiceCharge ? Math.round(discountedSubtotal * 0.05) : 0;
   const grandTotal = discountedSubtotal + acCharge + gst + serviceCharge;
 
-  // 1. PUNCH KOT (Saves to Kitchen via secure backend API & alerts speech engine)
-  const handlePunchKOT = async () => {
+  // 1. PUNCH KOT (Saves to Kitchen via secure backend API & prints item+qty KOT to Kitchen + POS printers)
+  const handlePunchKOT = async (shouldPrintKot = true) => {
     if (!selectedTable) return;
     if (cartItems.length === 0) return toast.error("Please add at least 1 dish to punch KOT");
     if (isPunching) return;
@@ -616,11 +652,35 @@ export default function PetpoojaPOSPage() {
       }
 
       const orderNumber = data.orderNumber || Math.floor(1000 + Math.random() * 9000);
+      const orderId = data.order?.id;
 
       toast.success(`KOT #${orderNumber} Dispatched to Kitchen!`, {
         icon: "🔥",
         duration: 3500
       });
+
+      if (shouldPrintKot && autoPrintKOTRef.current) {
+        if (claimKotPrint(orderId, orderNumber)) {
+          dispatchKitchenKotPrint(
+            {
+              orderNumber,
+              tableNumber: selectedTable,
+              items: cartItems.map((c) => ({
+                name: String(c.item?.name || "Dish"),
+                qty: Number(c.qty || 1),
+                price: Number(c.item?.price ?? 0),
+              })),
+              notes: cookingNotes.trim() ? `Kitchen Note (${selectedCaptain}): ${cookingNotes.trim()}` : "",
+              captain: selectedCaptain,
+              timestamp: new Date().toISOString(),
+              returnPath: "/pos",
+            },
+            "kot",
+          ).catch((err) => console.error("POS KOT print error:", err));
+        }
+      } else {
+        claimKotPrint(orderId, orderNumber);
+      }
 
       // Reset cart and switch to bill view so staff sees running KOT
       setCart({});
@@ -1209,6 +1269,23 @@ export default function PetpoojaPOSPage() {
           >
             {audioEnabled ? <Bell size={14} /> : <BellOff size={14} />}
             <span className="hidden md:inline">{audioEnabled ? "Alerts: ON" : "Muted"}</span>
+          </button>
+
+          <button
+            onClick={() => {
+              const next = !autoPrintKOT;
+              setAutoPrintKOT(next);
+              if (typeof window !== 'undefined') localStorage.setItem('wb_pos_auto_kot', String(next));
+            }}
+            className={`p-1.5 sm:p-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 border ${
+              autoPrintKOT
+                ? "bg-amber-600/90 text-white border-amber-400/50 shadow-sm"
+                : "bg-white/10 text-gray-300 border-white/10 hover:bg-white/20"
+            }`}
+            title={autoPrintKOT ? "Auto-KOT Print (Kitchen + POS): ON" : "Auto-KOT Print: OFF"}
+          >
+            <Printer size={14} />
+            <span className="hidden md:inline">{autoPrintKOT ? "Auto-KOT: ON" : "Auto-KOT: OFF"}</span>
           </button>
 
           <button
@@ -2274,13 +2351,13 @@ export default function PetpoojaPOSPage() {
                   {cartItemCount > 0 && (
                     <div className="flex flex-col sm:flex-row gap-2 w-full">
                       <button
-                        onClick={handlePunchKOT}
+                        onClick={() => handlePunchKOT(true)}
                         disabled={isPunching}
-                        title="The Kitchen screen prints this KOT when Auto-KOT is enabled."
+                        title="Prints item & quantity KOT to both Kitchen and POS printers"
                         className="flex-1 py-3 px-3 bg-[#1E1B16] hover:bg-black text-white font-black text-xs uppercase tracking-wider rounded-xl transition shadow-md flex items-center justify-center gap-1.5 active:scale-[0.98] disabled:opacity-50"
                       >
-                        <Send size={15} />
-                        <span>{isPunching ? "Punching..." : "🔥 Send KOT to Kitchen"}</span>
+                        <Printer size={15} />
+                        <span>{isPunching ? "Punching..." : "🔥 KOT & Print Slip"}</span>
                       </button>
                     </div>
                   )}
@@ -2439,7 +2516,7 @@ export default function PetpoojaPOSPage() {
                       {selectedTable?.toLowerCase().includes('swiggy') ? (
                         <button
                           onClick={async () => {
-                            const newId = await handlePunchKOT();
+                            const newId = await handlePunchKOT(false);
                             const group = tableGroups[selectedTable || ''];
                             const ids = Array.from(new Set([...(group ? group.orders.map((o: any) => o.id) : []), ...(newId ? [newId] : [])]));
                             if (ids.length > 0) {
@@ -2453,7 +2530,7 @@ export default function PetpoojaPOSPage() {
                       ) : selectedTable?.toLowerCase().includes('zomato') ? (
                         <button
                           onClick={async () => {
-                            const newId = await handlePunchKOT();
+                            const newId = await handlePunchKOT(false);
                             const group = tableGroups[selectedTable || ''];
                             const ids = Array.from(new Set([...(group ? group.orders.map((o: any) => o.id) : []), ...(newId ? [newId] : [])]));
                             if (ids.length > 0) {
@@ -2468,7 +2545,7 @@ export default function PetpoojaPOSPage() {
                         <>
                           <button
                             onClick={async () => {
-                              const newId = await handlePunchKOT();
+                              const newId = await handlePunchKOT(false);
                               const group = tableGroups[selectedTable || ''];
                               const ids = Array.from(new Set([...(group ? group.orders.map((o: any) => o.id) : []), ...(newId ? [newId] : [])]));
                               if (ids.length > 0) {
@@ -2481,7 +2558,7 @@ export default function PetpoojaPOSPage() {
                           </button>
                           <button
                             onClick={async () => {
-                              const newId = await handlePunchKOT();
+                              const newId = await handlePunchKOT(false);
                               const group = tableGroups[selectedTable || ''];
                               const ids = Array.from(new Set([...(group ? group.orders.map((o: any) => o.id) : []), ...(newId ? [newId] : [])]));
                               if (ids.length > 0) {

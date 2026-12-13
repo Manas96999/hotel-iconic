@@ -7,7 +7,7 @@ import { Bell, Clock, CheckCircle, Printer, ChefHat, ArrowLeft, Lock, Settings }
 import { useLive } from "@/lib/useLive";
 import StationSecurityGuard, { lockCurrentStation } from "@/components/common/StationSecurityGuard";
 import PrinterSettingsModal from "@/components/common/PrinterSettingsModal";
-import { dispatchKitchenKotPrint } from "@/lib/printerService";
+import { dispatchKitchenKotPrint, buildKotPayloadFromOrder, claimKotPrint } from "@/lib/printerService";
 
 function escapeHtml(str: any): string {
   return String(str || '')
@@ -87,39 +87,14 @@ export default function KitchenDashboard() {
   }, []);
 
   const printKOT = (order: Order) => {
-    let items: any[] = [];
-    try {
-      items = typeof order.items === 'string' ? JSON.parse(order.items) : order.items;
-    } catch (e) {}
-    if (!Array.isArray(items)) items = [];
-
-    const notes = items.find((i: any) => i.id === 'NOTE')?.name || '';
-    const foodItems = items
-      .filter((i: any) => i && i.id !== 'NOTE' && i.id !== 'SETTLEMENT_INFO' && i.id !== 'PAYMENT_METHOD' && i.id !== 'CUSTOMER_INFO')
-      .map((i: any) => ({
-        name: String(i.name || 'Dish'),
-        qty: Number(i.qty || 1),
-        price: Number(i.price || 0),
-      }));
-
-    dispatchKitchenKotPrint(
-      {
-        orderNumber: order.order_number || order.id,
-        tableNumber: order.table_number,
-        items: foodItems,
-        notes,
-        timestamp: order.created_at,
-        returnPath: '/kitchen',
-      },
-      "kot",
-    );
+    dispatchKitchenKotPrint(buildKotPayloadFromOrder(order, '/kitchen'), "kot");
   };
 
   const knownOrderIdsRef = React.useRef<Set<string> | null>(null);
 
   const announceNewOrder = (newOrder: Order) => {
-    // Auto-print KOT only to the configured Kitchen Printer
-    if (autoPrintKOTRef.current) {
+    // Auto-print KOT once per browser across /kitchen and /pos (to both Kitchen & POS printers)
+    if (autoPrintKOTRef.current && claimKotPrint(newOrder.id, newOrder.order_number)) {
       try {
         printKOT(newOrder);
       } catch (err) {

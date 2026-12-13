@@ -20,7 +20,94 @@ export const DEFAULT_PRINTER_SETTINGS: PrinterSettings = {
 };
 
 const STORAGE_KEY = "wb_printer_settings";
+const PRINTED_KOT_STORAGE_KEY = "wb_printed_kot_keys";
+const MAX_TRACKED_KOTS = 150;
+const printedKotMemory = new Set<string>();
 let qzSecurityConfigured = false;
+
+function buildOrderPrintKeys(
+  orderId?: string | number | null,
+  orderNumber?: string | number | null,
+): string[] {
+  const keys: string[] = [];
+  if (orderId !== undefined && orderId !== null && String(orderId).trim()) {
+    keys.push(`id:${String(orderId).trim()}`);
+  }
+  if (orderNumber !== undefined && orderNumber !== null && String(orderNumber).trim()) {
+    keys.push(`num:${String(orderNumber).trim()}`);
+  }
+  return keys;
+}
+
+/**
+ * Claims an order for automatic KOT printing once per browser (shared across /pos and /kitchen tabs).
+ * Returns false if this order was already claimed so duplicate slips are never printed.
+ */
+export function claimKotPrint(
+  orderId?: string | number | null,
+  orderNumber?: string | number | null,
+): boolean {
+  const keys = buildOrderPrintKeys(orderId, orderNumber);
+  if (keys.length === 0) return true;
+
+  let stored: string[] = [];
+  if (typeof window !== "undefined") {
+    try {
+      const raw = localStorage.getItem(PRINTED_KOT_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) stored = parsed.map((k) => String(k));
+    } catch {}
+  }
+
+  if (keys.some((k) => printedKotMemory.has(k) || stored.includes(k))) {
+    return false;
+  }
+
+  for (const k of keys) printedKotMemory.add(k);
+  if (typeof window !== "undefined") {
+    try {
+      const next = [...stored, ...keys].slice(-MAX_TRACKED_KOTS);
+      localStorage.setItem(PRINTED_KOT_STORAGE_KEY, JSON.stringify(next));
+    } catch {}
+  }
+  return true;
+}
+
+/**
+ * Extracts food items and kitchen notes from an order row for KOT printing (no prices).
+ */
+export function buildKotPayloadFromOrder(order: any, returnPath: string): KotPayload {
+  let items: any[] = [];
+  try {
+    items = typeof order?.items === "string" ? JSON.parse(order.items) : order?.items;
+  } catch {}
+  if (!Array.isArray(items)) items = [];
+
+  const notes = items.find((i: any) => i?.id === "NOTE")?.name || "";
+  const foodItems = items
+    .filter(
+      (i: any) =>
+        i &&
+        i.id !== "NOTE" &&
+        i.id !== "SETTLEMENT_INFO" &&
+        i.id !== "PAYMENT_METHOD" &&
+        i.id !== "CUSTOMER_INFO",
+    )
+    .map((i: any) => ({
+      name: String(i.name || "Dish"),
+      qty: Number(i.qty || 1),
+      price: Number(i.price || 0),
+    }));
+
+  return {
+    orderNumber: order?.order_number || order?.id || "",
+    tableNumber: String(order?.table_number || ""),
+    items: foodItems,
+    notes,
+    timestamp: order?.created_at,
+    returnPath,
+  };
+}
 
 function getErrorMessage(err: unknown): string {
   if (err instanceof Error) return err.message;
@@ -172,10 +259,17 @@ export async function detectQzPrinters(): Promise<string[]> {
   }
 }
 
-export async function printViaQZTray(type: PrintType, printData: QzPrintData): Promise<void> {
+export async function printViaQZTray(
+  type: PrintType,
+  printData: QzPrintData,
+  targetPrinterName?: string,
+  printerLabel?: string,
+): Promise<void> {
   const settings = loadPrinterSettings();
   const resolvedPrinterName =
-    type === "kot" ? settings.kitchenPrinter : settings.billingPrinter;
+    (targetPrinterName && targetPrinterName.trim()) ||
+    (type === "kot" ? settings.kitchenPrinter : settings.billingPrinter);
+  const resolvedLabel = printerLabel || (type === "kot" ? "Kitchen" : "Billing");
 
   try {
     const qz = await getQzTray();
@@ -184,7 +278,7 @@ export async function printViaQZTray(type: PrintType, printData: QzPrintData): P
     }
 
     // Resolve from the complete printer list and require an exact match. Never let a
-    // missing billing target silently resolve to the kitchen printer (or vice versa).
+    // missing target silently resolve to the wrong physical printer.
     const availablePrinters = await qz.printers.find();
     const printerList = Array.isArray(availablePrinters)
       ? availablePrinters.map((printer: unknown) => String(printer))
@@ -196,7 +290,7 @@ export async function printViaQZTray(type: PrintType, printData: QzPrintData): P
     );
     if (!foundPrinter) {
       throw new Error(
-        `Configured ${type === "kot" ? "Kitchen" : "Billing"} printer "${resolvedPrinterName}" was not found. Print cancelled to prevent routing to another printer.`,
+        `Configured ${resolvedLabel} printer "${resolvedPrinterName}" was not found. Print cancelled to prevent routing to another printer.`,
       );
     }
 
@@ -685,32 +779,57 @@ export function showManualReprintToast(
 }
 
 /**
- * Dispatches a KOT strictly to the configured Kitchen Printer.
+ * Dispatches an item-and-quantity KOT (no prices / no billing KOT) to both the configured
+ * Kitchen Printer and the POS / Billing Counter Printer (deduplicated when both share one name).
  */
 export async function dispatchKitchenKotPrint(
   payload: KotPayload,
-  type: "kot",
-): Promise<{ kitchenOk: boolean }> {
+  type: "kot" = "kot",
+): Promise<{ kitchenOk: boolean; posOk?: boolean }> {
   const settings = loadPrinterSettings();
   const kitchenHtml = buildKitchenKotHtml(payload);
 
   if (settings.silentBridgeEnabled) {
-    try {
-      await printViaQZTray(type, buildKitchenEscPosText(payload));
-      toast.success(`Sent silently via QZ Tray to ${settings.kitchenPrinter}`, {
+    const escPosText = buildKitchenEscPosText(payload);
+    const targets: Array<{ name: string; label: string; kind: "kitchen" | "pos" }> = [];
+    const kitchenName = settings.kitchenPrinter.trim();
+    const posName = settings.billingPrinter.trim();
+
+    if (kitchenName) {
+      targets.push({ name: kitchenName, label: "Kitchen Printer", kind: "kitchen" });
+    }
+    if (posName && posName.toLowerCase() !== kitchenName.toLowerCase()) {
+      targets.push({ name: posName, label: "POS Printer", kind: "pos" });
+    }
+
+    const succeeded: string[] = [];
+    let kitchenOk = false;
+    let posOk = posName.toLowerCase() === kitchenName.toLowerCase();
+
+    for (const target of targets) {
+      try {
+        await printViaQZTray(type, escPosText, target.name, target.label);
+        succeeded.push(target.name);
+        if (target.kind === "kitchen") kitchenOk = true;
+        else posOk = true;
+      } catch (err) {
+        console.error(`${target.label} KOT printing failed:`, err);
+        const errorMessage = getErrorMessage(err);
+        toast.error(
+          `KOT failed on ${target.label} "${target.name}": ${errorMessage}`,
+          { duration: 6000 },
+        );
+      }
+    }
+
+    if (succeeded.length > 0) {
+      toast.success(`KOT sent via QZ Tray to ${succeeded.join(" & ")}`, {
         icon: "🖨️",
         duration: 2500,
       });
-      return { kitchenOk: true };
-    } catch (err) {
-      console.error("Kitchen KOT printing failed:", err);
-      const errorMessage = getErrorMessage(err);
-      toast.error(
-        `Kitchen KOT was not sent to another printer. Check Kitchen Printer "${settings.kitchenPrinter}": ${errorMessage}`,
-        { duration: 6000 },
-      );
-      return { kitchenOk: false };
     }
+
+    return { kitchenOk: kitchenOk || posOk, posOk };
   }
 
   const kitchenOk = openBrowserPrintWindow(kitchenHtml);
