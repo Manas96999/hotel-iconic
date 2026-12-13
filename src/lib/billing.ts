@@ -8,7 +8,7 @@ export interface BillingSettings {
 }
 
 export const DEFAULT_BILLING: BillingSettings = {
-  acEnabled: false, acMode: 'percent', acValue: 0, acLabel: 'AC Hall Charge', dayStartHour: 5,
+  acEnabled: false, acMode: 'percent', acValue: 0, acLabel: 'AC Hall Charge', dayStartHour: 4,
 };
 
 export function normalizeBilling(raw: any): BillingSettings {

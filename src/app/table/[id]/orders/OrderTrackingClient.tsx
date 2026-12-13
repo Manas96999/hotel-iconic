@@ -4,13 +4,12 @@ import { useBilling } from "@/lib/useBilling";
 import { acAmount } from "@/lib/billing";
 import React, { useEffect, useState } from "react"
 import { usePayment } from "@/lib/usePayment";
-import { payQrImage, upiUri } from "@/lib/payment";
+import { payQrImage, upiUri, isStaticQr } from "@/lib/payment";
 import { useLive } from "@/lib/useLive"
 import Link from "next/link"
 import { CheckCircle, Clock, Utensils, ReceiptText, ArrowLeft, Star, Bell, Receipt } from "lucide-react"
 import toast from "react-hot-toast"
 import { useSearchParams } from "next/navigation"
-import { QRCode } from "react-qrcode-logo"
 
 export default function OrderTrackingClient({ tableId }: { tableId: string }) {
   const pay = usePayment();
@@ -274,24 +273,20 @@ export default function OrderTrackingClient({ tableId }: { tableId: string }) {
             ₹{grandTotal}
           </div>
           <div className="inline-block text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full mb-4 border border-emerald-200/60">
-            Amount Auto-Filled in UPI
+            {isStaticQr(pay) ? "Enter this amount in your UPI app" : "Amount Auto-Filled in UPI"}
           </div>
 
           <div className="flex justify-center mb-4">
             <div className="p-3 bg-white rounded-2xl border-2 border-[#e8dfd3] shadow-sm flex items-center justify-center">
-              <QRCode 
-                value={upiUrl}
-                size={180}
-                bgColor="#FFFFFF"
-                fgColor="#1E1B16"
-                qrStyle="squares"
-                eyeRadius={6}
-              />
+              <img src={qrUrl} alt={isStaticQr(pay) ? "Hotel payment QR code" : "UPI payment QR code"}
+                width={180} height={180} className="h-[180px] w-[180px] object-contain" />
             </div>
           </div>
 
           <p className="text-xs text-[#6F624E] mb-4 font-medium">
-            Scan using Google Pay, PhonePe, Paytm, BHIM or any UPI App
+            {isStaticQr(pay)
+              ? "Scan the hotel's QR, then enter the bill amount shown above."
+              : "Scan using Google Pay, PhonePe, Paytm, BHIM or any UPI App"}
           </p>
 
           <a 

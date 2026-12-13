@@ -19,6 +19,8 @@ ALTER TABLE public.menu ADD COLUMN IF NOT EXISTS hsn_code text;
 ALTER TABLE public.menu ADD COLUMN IF NOT EXISTS ignore_tax boolean NOT NULL DEFAULT false;
 ALTER TABLE public.menu ADD COLUMN IF NOT EXISTS ignore_discount boolean NOT NULL DEFAULT false;
 ALTER TABLE public.menu ADD COLUMN IF NOT EXISTS description text;
+-- Older menu schemas may not have this legacy flag, but the choice backfill below uses it.
+ALTER TABLE public.menu ADD COLUMN IF NOT EXISTS is_veg boolean;
 
 UPDATE public.menu
 SET base_price = price

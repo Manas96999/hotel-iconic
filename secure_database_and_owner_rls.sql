@@ -52,6 +52,7 @@ ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Allow public read access" ON public.orders;
 DROP POLICY IF EXISTS "Allow service role insert" ON public.orders;
 DROP POLICY IF EXISTS "Allow service role update" ON public.orders;
+DROP POLICY IF EXISTS "Service Role Full Access" ON public.orders;
 
 -- Grant full control to backend service_role
 GRANT ALL ON public.orders TO service_role;

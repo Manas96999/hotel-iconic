@@ -111,11 +111,12 @@ export default function PaymentSettingsPage() {
               <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">Apna QR image (optional)</label>
               <input
                 type="file"
-                accept="image/*"
+                accept="image/png,image/jpeg,image/webp"
                 disabled={uploading}
                 onChange={e => e.target.files?.[0] && upload(e.target.files[0])}
                 className="text-sm"
               />
+              <p className="mt-1 text-xs text-gray-500">PNG, JPG or WebP · max 5 MB. Static QR customers enter the bill amount themselves.</p>
               {s.staticQrUrl && (
                 <button type="button" onClick={() => setS({ ...s, staticQrUrl: "", mode: "dynamic" })} className="block mt-2 text-xs text-red-600 font-bold">
                   Uploaded QR hatao

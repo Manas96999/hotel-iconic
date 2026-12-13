@@ -25,7 +25,7 @@ import { TableSection, DEFAULT_TABLE_SECTIONS, extractAllTableNumbers, getSectio
 import { openWhatsApp, formatBillWhatsAppMessage } from "@/lib/whatsapp";
 import StationSecurityGuard, { lockCurrentStation } from "@/components/common/StationSecurityGuard";
 import PrinterSettingsModal from "@/components/common/PrinterSettingsModal";
-import { dispatchKitchenKotPrint, printFinalCustomerBill } from "@/lib/printerService";
+import { printFinalCustomerBill } from "@/lib/printerService";
 import { generateShortCode } from "@/lib/menuSource";
 
 const DEFAULT_CAPTAINS = [
@@ -170,6 +170,7 @@ export default function PetpoojaPOSPage() {
   }>({ isOpen: false, data: null });
   const [dueName, setDueName] = useState("");
   const [duePhone, setDuePhone] = useState("");
+  const [duePaidAmount, setDuePaidAmount] = useState("0");
 
   // Manager PIN Security Modal for Admin Back-Office
   const [isAdminPinModalOpen, setIsAdminPinModalOpen] = useState(false);
@@ -560,7 +561,7 @@ export default function PetpoojaPOSPage() {
   const grandTotal = discountedSubtotal + acCharge + gst + serviceCharge;
 
   // 1. PUNCH KOT (Saves to Kitchen via secure backend API & alerts speech engine)
-  const handlePunchKOT = async (autoPrintKOT = true) => {
+  const handlePunchKOT = async () => {
     if (!selectedTable) return;
     if (cartItems.length === 0) return toast.error("Please add at least 1 dish to punch KOT");
     if (isPunching) return;
@@ -620,10 +621,6 @@ export default function PetpoojaPOSPage() {
         icon: "🔥",
         duration: 3500
       });
-
-      if (autoPrintKOT) {
-        printKOTSlip(selectedTable, orderNumber, cartItems, cookingNotes, selectedCaptain);
-      }
 
       // Reset cart and switch to bill view so staff sees running KOT
       setCart({});
@@ -713,6 +710,11 @@ export default function PetpoojaPOSPage() {
       toast.error("Enter customer name and a valid 10-digit phone number");
       return;
     }
+    const paidAmount = Math.round(Number(duePaidAmount));
+    if (!Number.isFinite(paidAmount) || paidAmount < 0 || paidAmount >= dueModal.data.grandTotal) {
+      toast.error("Enter an amount below the bill total so a balance remains due");
+      return;
+    }
 
     try {
       const staffPin = typeof window !== 'undefined' ? (sessionStorage.getItem('wb_station_pin') || '1234') : '1234';
@@ -725,7 +727,11 @@ export default function PetpoojaPOSPage() {
         body: JSON.stringify({
           name: cleanName,
           phone: cleanPhone,
-          amount: dueModal.data.grandTotal,
+          paidAmount,
+          paymentMethod: dueModal.data.paymentMethod,
+          discount: dueModal.data.discount,
+          serviceChargeEnabled: dueModal.data.serviceChargeEnabled,
+          acCharge: dueModal.data.acCharge,
           table: dueModal.data.tableNumber,
           order_ids: dueModal.data.orderIds,
         }),
@@ -733,10 +739,11 @@ export default function PetpoojaPOSPage() {
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || 'Could not record due');
 
-      toast.success(`Due recorded for ${cleanName}`);
+      toast.success(paidAmount > 0 ? `₹${paidAmount} received · ₹${data.balanceDue} due for ${cleanName}` : `₹${data.balanceDue} due recorded for ${cleanName}`);
       setDueModal({ isOpen: false, data: null });
       setDueName("");
       setDuePhone("");
+      setDuePaidAmount("0");
       setSelectedTable(null);
       setCart({});
       fetchOrders();
@@ -855,24 +862,7 @@ export default function PetpoojaPOSPage() {
       : payMethod ? `PAID • ${payMethod}` : '';
     const upiPayAmt = (payMethod === 'SPLIT' && splitDetails) ? splitDetails.upi : gTotal;
 
-    const sentViaQz = await printFinalCustomerBill({
-      invoiceNumber: invoiceNo,
-      tableNumber,
-      timestamp: now.toISOString(),
-      items: billItems,
-      subtotal: subTot,
-      discount: discAmt,
-      tax: gstAmt,
-      serviceCharge: scAmt,
-      grandTotal: gTotal,
-      paymentMethod: payMethod,
-    });
-    if (sentViaQz) return;
-
-    const printWindow = window.open('', '', 'width=420,height=700');
-    if (!printWindow) return toast.error('Please allow popups to print receipts');
-
-    printWindow.document.write(`
+    const invoiceHtml = `
       <!DOCTYPE html>
       <html>
         <head>
@@ -1015,27 +1005,16 @@ export default function PetpoojaPOSPage() {
           </script>
         </body>
       </html>
-    `);
+    `;
+
+    const billPrintResult = await printFinalCustomerBill("bill", invoiceHtml);
+    if (billPrintResult !== "manual") return;
+
+    const printWindow = window.open('', '', 'width=420,height=700');
+    if (!printWindow) return toast.error('Please allow popups to print receipts');
+    printWindow.document.open();
+    printWindow.document.write(invoiceHtml);
     printWindow.document.close();
-  };
-
-  // 5. SPLIT KOT PRINTING (Job 1: Kitchen Printer without prices, Job 2: Billing Counter Printer with prices & subtotal)
-  const printKOTSlip = (tableNumber: string, orderNumber: number, items: any[], notes: string, captain: string) => {
-    const kotItems = (items || []).map((c: any) => ({
-      name: String(c.item?.name || c.name || "Item"),
-      qty: Number(c.qty || 1),
-      price: Number(c.item?.price ?? c.price ?? 0),
-    }));
-
-    dispatchKitchenKotPrint({
-      orderNumber,
-      tableNumber,
-      items: kotItems,
-      notes,
-      captain,
-      timestamp: new Date().toISOString(),
-      returnPath: "/pos",
-    });
   };
 
   // WhatsApp Bill Handlers
@@ -2295,20 +2274,13 @@ export default function PetpoojaPOSPage() {
                   {cartItemCount > 0 && (
                     <div className="flex flex-col sm:flex-row gap-2 w-full">
                       <button
-                        onClick={() => handlePunchKOT(true)}
+                        onClick={handlePunchKOT}
                         disabled={isPunching}
+                        title="The Kitchen screen prints this KOT when Auto-KOT is enabled."
                         className="flex-1 py-3 px-3 bg-[#1E1B16] hover:bg-black text-white font-black text-xs uppercase tracking-wider rounded-xl transition shadow-md flex items-center justify-center gap-1.5 active:scale-[0.98] disabled:opacity-50"
                       >
-                        <Printer size={15} />
-                        <span>{isPunching ? "Punching..." : "🔥 KOT & Print Slip"}</span>
-                      </button>
-                      <button
-                        onClick={() => handlePunchKOT(false)}
-                        disabled={isPunching}
-                        className="py-2.5 sm:py-3 px-3 bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold text-xs rounded-xl transition border border-gray-200 flex items-center justify-center gap-1 active:scale-[0.98] disabled:opacity-50"
-                        title="Send to kitchen without printing"
-                      >
-                        <span>🔥 KOT Only</span>
+                        <Send size={15} />
+                        <span>{isPunching ? "Punching..." : "🔥 Send KOT to Kitchen"}</span>
                       </button>
                     </div>
                   )}
@@ -2404,14 +2376,23 @@ export default function PetpoojaPOSPage() {
 
                         <button
                           onClick={() => {
+                            if (cartItems.length > 0) {
+                              toast.error("Punch the new items before recording a due");
+                              return;
+                            }
                             setDueModal({
                               isOpen: true,
                               data: {
                                 tableNumber: activeGroup.table,
                                 orderIds: activeGroup.orders.map((o: any) => o.id),
                                 grandTotal,
+                                discount: calculatedDiscount,
+                                serviceChargeEnabled: applyServiceCharge,
+                                acCharge: applyAc,
+                                paymentMethod: 'CASH',
                               },
                             });
+                            setDuePaidAmount("0");
                           }}
                           className="py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-black text-xs uppercase rounded-xl transition shadow-md flex items-center justify-center gap-1"
                         >
@@ -2458,7 +2439,7 @@ export default function PetpoojaPOSPage() {
                       {selectedTable?.toLowerCase().includes('swiggy') ? (
                         <button
                           onClick={async () => {
-                            const newId = await handlePunchKOT(false);
+                            const newId = await handlePunchKOT();
                             const group = tableGroups[selectedTable || ''];
                             const ids = Array.from(new Set([...(group ? group.orders.map((o: any) => o.id) : []), ...(newId ? [newId] : [])]));
                             if (ids.length > 0) {
@@ -2472,7 +2453,7 @@ export default function PetpoojaPOSPage() {
                       ) : selectedTable?.toLowerCase().includes('zomato') ? (
                         <button
                           onClick={async () => {
-                            const newId = await handlePunchKOT(false);
+                            const newId = await handlePunchKOT();
                             const group = tableGroups[selectedTable || ''];
                             const ids = Array.from(new Set([...(group ? group.orders.map((o: any) => o.id) : []), ...(newId ? [newId] : [])]));
                             if (ids.length > 0) {
@@ -2487,7 +2468,7 @@ export default function PetpoojaPOSPage() {
                         <>
                           <button
                             onClick={async () => {
-                              const newId = await handlePunchKOT(false);
+                              const newId = await handlePunchKOT();
                               const group = tableGroups[selectedTable || ''];
                               const ids = Array.from(new Set([...(group ? group.orders.map((o: any) => o.id) : []), ...(newId ? [newId] : [])]));
                               if (ids.length > 0) {
@@ -2500,7 +2481,7 @@ export default function PetpoojaPOSPage() {
                           </button>
                           <button
                             onClick={async () => {
-                              const newId = await handlePunchKOT(false);
+                              const newId = await handlePunchKOT();
                               const group = tableGroups[selectedTable || ''];
                               const ids = Array.from(new Set([...(group ? group.orders.map((o: any) => o.id) : []), ...(newId ? [newId] : [])]));
                               if (ids.length > 0) {
@@ -2865,6 +2846,21 @@ export default function PetpoojaPOSPage() {
                   placeholder="10-digit mobile number"
                   className="w-full border border-gray-300 rounded-xl p-2.5 text-sm"
                 />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">Amount Received Now (₹)</label>
+                <input type="number" min="0" max={Math.max(0, dueModal.data.grandTotal - 1)} step="1"
+                  value={duePaidAmount} onChange={e => setDuePaidAmount(e.target.value)} inputMode="numeric"
+                  className="w-full border border-gray-300 rounded-xl p-2.5 text-sm" />
+                <p className="mt-1 text-xs font-bold text-amber-700">Balance due: ₹{Math.max(0, dueModal.data.grandTotal - (Number(duePaidAmount) || 0))}</p>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">Received By</label>
+                <select value={dueModal.data.paymentMethod}
+                  onChange={e => setDueModal(prev => ({ ...prev, data: { ...prev.data, paymentMethod: e.target.value } }))}
+                  className="w-full border border-gray-300 rounded-xl p-2.5 text-sm bg-white">
+                  <option value="CASH">Cash</option><option value="UPI">UPI</option>
+                </select>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -3436,3 +3432,4 @@ export default function PetpoojaPOSPage() {
     </StationSecurityGuard>
   );
 }
+

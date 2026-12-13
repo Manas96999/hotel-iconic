@@ -1201,9 +1201,41 @@ export default function CaptainPortal() {
               <div className="max-w-4xl mx-auto space-y-2">
                 <div className="max-h-24 overflow-y-auto rounded-xl border border-zinc-200 bg-zinc-50 p-2">
                   {cartItems.map(({ item, qty }) => (
-                    <div key={item.id} className="flex items-center justify-between gap-3 py-1 text-xs">
-                      <span className="font-semibold text-zinc-800 truncate">{qty}x {item.name}</span>
-                      <span className="font-mono font-bold text-zinc-700">₹{Number(item.price) * qty}</span>
+                    <div key={item.id} className="flex items-center justify-between gap-2 py-1.5 text-xs">
+                      <span className="font-semibold text-zinc-800 truncate flex-1">{qty}x {item.name}</span>
+                      <span className="font-mono font-bold text-zinc-700 shrink-0">₹{Number(item.price) * qty}</span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => removeFromCart(item.id)}
+                          title={`Reduce ${item.name}`}
+                          className="w-7 h-7 rounded-lg bg-zinc-200 text-zinc-900 font-black hover:bg-zinc-300"
+                        >
+                          −
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => addToCart(item)}
+                          title={`Add ${item.name}`}
+                          className="w-7 h-7 rounded-lg bg-zinc-900 text-white font-black hover:bg-black"
+                        >
+                          +
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCart(prev => {
+                              const next = { ...prev };
+                              delete next[item.id];
+                              return next;
+                            });
+                          }}
+                          title={`Remove ${item.name}`}
+                          className="w-7 h-7 rounded-lg bg-red-100 text-red-700 font-black hover:bg-red-200"
+                        >
+                          ×
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>

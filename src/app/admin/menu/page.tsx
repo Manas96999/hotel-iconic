@@ -233,8 +233,12 @@ export default function MenuBuilder() {
   // Filtering
   const filteredItems = items.filter(i => {
     const matchesCategory = activeCategory === "ALL" || i.section === activeCategory;
-    const matchesSearch = i.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-                          (i.section && i.section.toLowerCase().includes(searchQuery.toLowerCase()));
+    const query = searchQuery.trim().toLowerCase();
+    const matchesSearch = !query ||
+                          i.name.toLowerCase().includes(query) ||
+                          (i.section && i.section.toLowerCase().includes(query)) ||
+                          String(i.short_code || "").toLowerCase().includes(query) ||
+                          String(i.short_code_2 || "").toLowerCase().includes(query);
     return matchesCategory && matchesSearch;
   });
 
@@ -268,7 +272,7 @@ export default function MenuBuilder() {
             <div className="relative w-full md:w-80">
               <input
                 type="text"
-                placeholder="Search dish or category..."
+                placeholder="Search dish, category or short code..."
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 className="w-full bg-gray-50 border border-gray-200 rounded-xl py-2.5 pl-4 pr-10 text-sm font-medium focus:outline-none focus:border-blue-500 focus:bg-white transition"

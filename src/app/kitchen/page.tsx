@@ -110,7 +110,8 @@ export default function KitchenDashboard() {
         notes,
         timestamp: order.created_at,
         returnPath: '/kitchen',
-      }
+      },
+      "kot",
     );
   };
 

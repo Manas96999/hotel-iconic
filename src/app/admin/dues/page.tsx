@@ -8,6 +8,8 @@ type DuePayment = {
   name: string;
   phone: string;
   amount: number;
+  total_amount?: number;
+  paid_amount?: number;
   table: string;
   created_at: string;
   order_ids: number[];
@@ -71,7 +73,9 @@ export default function DuePaymentsPage() {
                   <th className="p-3">Customer</th>
                   <th className="p-3">Phone</th>
                   <th className="p-3">Table</th>
-                  <th className="p-3">Amount</th>
+                  <th className="p-3">Bill Total</th>
+                  <th className="p-3">Paid</th>
+                  <th className="p-3">Balance Due</th>
                   <th className="p-3">Date</th>
                   <th className="p-3">Action</th>
                 </tr>
@@ -82,6 +86,8 @@ export default function DuePaymentsPage() {
                     <td className="p-3 font-bold text-gray-900">{due.name}</td>
                     <td className="p-3 font-mono">{due.phone}</td>
                     <td className="p-3">{due.table}</td>
+                    <td className="p-3">₹{due.total_amount ?? due.amount}</td>
+                    <td className="p-3 text-emerald-700">₹{due.paid_amount ?? 0}</td>
                     <td className="p-3 font-mono font-bold">₹{due.amount}</td>
                     <td className="p-3">{new Date(due.created_at).toLocaleString("en-IN")}</td>
                     <td className="p-3">

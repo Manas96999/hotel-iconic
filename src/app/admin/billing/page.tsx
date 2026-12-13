@@ -83,7 +83,7 @@ export default function BillingSettingsPage() {
             onChange={e => setS({ ...s, dayStartHour: Number(e.target.value) })}>
             {[0, 1, 2, 3, 4, 5, 6, 7, 8].map(h => <option key={h} value={h}>{hh(h)}</option>)}
           </select>
-          <p className="text-xs text-gray-500">Pick a time after the last customer leaves. Default is 5:00 AM.</p>
+          <p className="text-xs text-gray-500">Pick a time after the last customer leaves. Default is 4:00 AM.</p>
         </section>
 
         <button onClick={save} disabled={saving}

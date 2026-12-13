@@ -2,12 +2,23 @@ import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/serverSupabase';
 import { isStaffAuthorized } from '@/lib/staffAuth';
 import { isOwnerAuthorized } from '@/lib/ownerAuth';
+import { loadBilling } from '@/lib/billingServer';
+import { acAmount } from '@/lib/billing';
 
 type DueMeta = {
   id: 'DUE_PAYMENT';
   name: string;
   phone: string;
   amount: number;
+  total_amount?: number;
+  paid_amount?: number;
+  subtotal?: number;
+  discount?: number;
+  gst?: number;
+  service_charge?: number;
+  ac_charge?: number;
+  due_id?: string;
+  payments?: Array<{ amount: number; method: string; created_at: string }>;
   table: string;
   created_at: string;
 };
@@ -40,9 +51,18 @@ function dueMetaFrom(items: any[]): DueMeta | null {
   if (!Number.isFinite(amount) || amount <= 0) return null;
   return {
     id: 'DUE_PAYMENT',
+    due_id: String(meta.due_id || ''),
     name: String(meta.name || '').trim(),
     phone: String(meta.phone || '').trim(),
     amount,
+    total_amount: Number(meta.total_amount || amount),
+    paid_amount: Number(meta.paid_amount || 0),
+    subtotal: Number(meta.subtotal || 0),
+    discount: Number(meta.discount || 0),
+    gst: Number(meta.gst || 0),
+    service_charge: Number(meta.service_charge || 0),
+    ac_charge: Number(meta.ac_charge || 0),
+    payments: Array.isArray(meta.payments) ? meta.payments : [],
     table: String(meta.table || '').trim(),
     created_at: String(meta.created_at || ''),
   };
@@ -61,12 +81,19 @@ export async function GET(req: Request) {
       .order('created_at', { ascending: false });
     if (error) throw error;
 
+    const dueIdByTable = new Map<string, string>();
+    for (const row of data || []) {
+      const meta = dueMetaFrom(parseItems(row.items));
+      const table = meta?.table || String(row.table_number || '');
+      if (meta?.due_id && table) dueIdByTable.set(table, meta.due_id);
+    }
+
     const grouped = new Map<string, any>();
     for (const row of data || []) {
       const items = parseItems(row.items);
       const meta = dueMetaFrom(items);
       const table = meta?.table || String(row.table_number || '');
-      const key = table || `order-${row.id}`;
+      const key = meta?.due_id || dueIdByTable.get(table) || table || `order-${row.id}`;
       const current = grouped.get(key);
       const ids = current?.order_ids || [];
       ids.push(row.id);
@@ -77,6 +104,9 @@ export async function GET(req: Request) {
           name: meta?.name || '',
           phone: meta?.phone || '',
           amount: meta?.amount || Number(row.total_amount || 0),
+          total_amount: meta?.total_amount || meta?.amount || Number(row.total_amount || 0),
+          paid_amount: meta?.paid_amount || 0,
+          payments: meta?.payments || [],
           table,
           created_at: meta?.created_at || row.created_at,
           order_ids: ids,
@@ -111,6 +141,22 @@ export async function POST(req: Request) {
         ? body.order_ids.map((id: any) => Number(id)).filter((id: number) => Number.isFinite(id) && id > 0)
         : [];
       if (ids.length === 0) return errorResponse(new Error('Valid due order IDs required'), 400);
+      const { data: rows, error: loadError } = await sb.from('orders').select('id, items').in('id', ids);
+      if (loadError) throw loadError;
+      const rowsWithDue = (rows || []).filter((row: any) => dueMetaFrom(parseItems(row.items)));
+      if (rowsWithDue.length === 0) return errorResponse(new Error('Due order metadata was not found'), 404);
+      for (const dueRow of rowsWithDue) {
+        const items = parseItems(dueRow.items);
+        const meta = dueMetaFrom(items);
+        if (!meta) continue;
+        const remaining = meta.amount;
+        const updated = { ...meta, amount: 0, paid_amount: Number(meta.paid_amount || 0) + remaining,
+          payments: [...(meta.payments || []), ...(remaining > 0 ? [{ amount: remaining, method: 'RECORDED_PAID', created_at: new Date().toISOString() }] : [])] };
+        const index = items.findIndex(i => i?.id === 'DUE_PAYMENT');
+        if (index >= 0) items[index] = updated;
+        const { error: metaError } = await sb.from('orders').update({ items: JSON.stringify(items) }).eq('id', dueRow.id);
+        if (metaError) throw metaError;
+      }
       const { error } = await sb.from('orders').update({ status: 'paid' }).in('id', ids);
       if (error) throw error;
       return NextResponse.json({ success: true });
@@ -118,41 +164,71 @@ export async function POST(req: Request) {
 
     const name = String(body.name || '').trim();
     const phone = String(body.phone || '').replace(/\D/g, '').slice(-10);
-    const amount = Number(body.amount);
+    const paidAmount = Number(body.paidAmount ?? 0);
+    const paymentMethod = body.paymentMethod === 'UPI' ? 'UPI' : 'CASH';
+    const discount = Math.max(0, Math.round(Number(body.discount) || 0));
     const table = String(body.table || '').trim();
     const orderIds = Array.isArray(body.order_ids)
       ? body.order_ids.map((id: any) => Number(id)).filter((id: number) => Number.isFinite(id) && id > 0)
       : [];
 
-    if (!name || phone.length !== 10 || !Number.isFinite(amount) || amount <= 0 || !table || orderIds.length === 0) {
-      return errorResponse(new Error('Name, 10-digit phone, amount, table, and order IDs are required'), 400);
+    if (!name || phone.length !== 10 || !Number.isInteger(paidAmount) || paidAmount < 0 || !table || orderIds.length === 0) {
+      return errorResponse(new Error('Name, 10-digit phone, amount received, table, and order IDs are required'), 400);
     }
 
     const { data: orders, error: loadError } = await sb.from('orders')
-      .select('id, items')
+      .select('id, items, status, table_number')
       .in('id', orderIds);
     if (loadError) throw loadError;
     if (!orders || orders.length === 0) return errorResponse(new Error('No matching orders found'), 404);
 
+    if (orders.length !== orderIds.length || orders.some((row: any) => String(row.table_number) !== table || ['completed', 'paid', 'rejected', 'archived'].includes(row.status))) {
+      return errorResponse(new Error('Orders must be active and belong to the selected table'), 409);
+    }
+    const billableItems = orders.flatMap((row: any) => parseItems(row.items));
+    const foodItems = billableItems.filter((item: any) => item && !['NOTE', 'SETTLEMENT_INFO', 'PAYMENT_METHOD', 'CUSTOMER_INFO', 'RESERVATION_DETAILS', 'DUE_PAYMENT'].includes(String(item.id)));
+    const subtotal = Math.round(foodItems.reduce((sum: number, item: any) => sum + Math.max(0, Number(item.price) || 0) * Math.max(0, Number(item.qty ?? item.quantity ?? 1) || 0), 0));
+    const net = Math.max(0, subtotal - Math.min(subtotal, discount));
+    if (!await isOwnerAuthorized(req) && subtotal > 0 && discount * 100 > subtotal * 20) {
+      return errorResponse(new Error('Discount above 20% needs owner approval'), 403);
+    }
+    const billing = await loadBilling();
+    const ac = body.acCharge === false ? 0 : acAmount(net, billing);
+    const gst = Math.round((net + ac) * 0.05);
+    const serviceCharge = body.serviceChargeEnabled === true ? Math.round(net * 0.05) : 0;
+    const totalAmount = net + ac + gst + serviceCharge;
+    if (totalAmount <= 0) return errorResponse(new Error('Bill total must be greater than zero'), 400);
+    if (paidAmount >= totalAmount) return errorResponse(new Error('A due must leave at least one rupee outstanding; use Cash or UPI for a fully paid bill'), 400);
+
+    const dueId = `DUE-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
     const dueMeta: DueMeta = {
       id: 'DUE_PAYMENT',
+      due_id: dueId,
       name,
       phone,
-      amount,
+      amount: totalAmount - paidAmount,
+      total_amount: totalAmount,
+      paid_amount: paidAmount,
+      subtotal,
+      discount: Math.min(subtotal, discount),
+      gst,
+      service_charge: serviceCharge,
+      ac_charge: ac,
+      payments: paidAmount > 0 ? [{ amount: paidAmount, method: paymentMethod, created_at: new Date().toISOString() }] : [],
       table,
       created_at: new Date().toISOString(),
     };
 
     for (const row of orders) {
       const items = parseItems(row.items);
-      if (row.id === orders[0].id) items.push(dueMeta);
+      items.push(dueMeta);
       const { error } = await sb.from('orders')
         .update({ status: 'due', items: JSON.stringify(items) })
         .eq('id', row.id);
       if (error) throw error;
     }
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, totalAmount, paidAmount, balanceDue: totalAmount - paidAmount });
   } catch (error: any) {
     console.error('Due payments POST failed:', error);
     return errorResponse(error);

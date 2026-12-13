@@ -299,46 +299,97 @@ const SYNC_KEYS = [
   "hwb_attendo_staff", "hwb_attendo_attendance", "hwb_attendo_monthly_attendance_v3",
   "hwb_attendo_advances", "hwb_attendo_leaves", "hwb_attendo_logs", "hwb_attendo_locked",
 ];
+const PENDING_SYNC_KEY = "hwb_attendo_pending_sync";
 const syncTimers: Record<string, ReturnType<typeof setTimeout>> = {};
 let lastSyncToast = 0;
-function persistLocal(key: string, value: string) {
-  localStorage.setItem(key, value);
+function pendingSyncKeys(): string[] {
+  try {
+    const value = JSON.parse(localStorage.getItem(PENDING_SYNC_KEY) || "[]");
+    return Array.isArray(value) ? value.filter((key): key is string => typeof key === "string") : [];
+  } catch { return []; }
+}
+function setPendingSync(key: string, pending: boolean) {
+  const keys = new Set(pendingSyncKeys());
+  if (pending) keys.add(key); else keys.delete(key);
+  localStorage.setItem(PENDING_SYNC_KEY, JSON.stringify([...keys]));
+}
+function readableSyncError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error || "Unknown error");
+  if (/app_state|schema cache|does not exist|could not find the table/i.test(message)) {
+    return "Supabase ka app_state table available nahi hai. Supabase SQL Editor me supabase/migrations/app_state.sql run karke dobara try karein.";
+  }
+  if (/401|403|owner only|unauthorized/i.test(message)) {
+    return "Owner session expire ho gaya hai. Admin me dobara login karke save karein.";
+  }
+  return `Server par sync nahi hua: ${message}`;
+}
+async function syncAttendoSlice(key: string, value: string, onlyIfMissing = false) {
+  const res = await fetch("/api/admin/attendo", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ key, value, ...(onlyIfMissing ? { onlyIfMissing: true } : {}) }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) throw new Error(data.message || `HTTP ${res.status}`);
+  return data;
+}
+function scheduleAttendoSync(key: string) {
   clearTimeout(syncTimers[key]);
   syncTimers[key] = setTimeout(async () => {
+    const value = localStorage.getItem(key);
+    if (value === null) return;
     try {
-      const res = await fetch("/api/admin/attendo", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ key, value }),
-      });
-      if (!res.ok) throw new Error(String(res.status));
-    } catch {
+      setPendingSync(key, true);
+      await syncAttendoSlice(key, value);
+      if (localStorage.getItem(key) === value) setPendingSync(key, false);
+      else scheduleAttendoSync(key);
+    } catch (error) {
       if (Date.now() - lastSyncToast > 20000) {
         lastSyncToast = Date.now();
-        toast.error("Server par save nahi hua. Is device par saved hai, internet check karke dobara badlav karo.");
+        toast.error(readableSyncError(error), { duration: 7000 });
       }
     }
   }, 500);
+}
+function persistLocal(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+    setPendingSync(key, true);
+    scheduleAttendoSync(key);
+  } catch (error) {
+    toast.error(`Is device par bhi save nahi ho saka: ${error instanceof Error ? error.message : "storage unavailable"}`);
+  }
 }
 // Pull the shared copy from the server into localStorage; push any old local-only data once.
 async function hydrateFromServer(): Promise<void> {
   try {
     const res = await fetch("/api/admin/attendo", { cache: "no-store" });
-    if (!res.ok) return;
-    const { slices } = await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(data.message || `HTTP ${res.status}`);
+    const slices = data.slices || {};
+    const pending = new Set(pendingSyncKeys());
     for (const key of SYNC_KEYS) {
+      const local = localStorage.getItem(key);
+      if (pending.has(key) && local !== null) {
+        scheduleAttendoSync(key);
+        continue;
+      }
       if (slices && typeof slices[key] === "string") {
         localStorage.setItem(key, slices[key]);
-      } else {
-        const local = localStorage.getItem(key);
-        if (local) {
-          fetch("/api/admin/attendo", {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ key, value: local, onlyIfMissing: true }),
-          }).catch(() => {});
-        }
+      } else if (local) {
+        void syncAttendoSlice(key, local, true).catch(error => {
+          if (Date.now() - lastSyncToast > 20000) {
+            lastSyncToast = Date.now();
+            toast.error(readableSyncError(error), { duration: 7000 });
+          }
+        });
       }
     }
-  } catch { /* offline: fall back to this device's copy */ }
+  } catch (error) {
+    if (Date.now() - lastSyncToast > 20000) {
+      lastSyncToast = Date.now();
+      toast.error(readableSyncError(error), { duration: 7000 });
+    }
+  }
 }
 
 export default function AttendoPage() {
@@ -430,10 +481,16 @@ export default function AttendoPage() {
 
   useEffect(() => {
     let cancelled = false;
+    const retryPendingSync = () => pendingSyncKeys().forEach(scheduleAttendoSync);
+    window.addEventListener("online", retryPendingSync);
+    retryPendingSync();
     clearMockDataOnce().then(() => {
       if (!cancelled) hydrateFromServer().then(() => { if (!cancelled) loadAll(); });
     });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      window.removeEventListener("online", retryPendingSync);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

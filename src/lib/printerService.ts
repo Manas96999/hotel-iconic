@@ -8,6 +8,11 @@ export interface PrinterSettings {
   silentBridgeEnabled: boolean;
 }
 
+export type PrintType = "kot" | "bill";
+type QzPrintData =
+  | string
+  | { type: "html"; format: "plain"; data: string };
+
 export const DEFAULT_PRINTER_SETTINGS: PrinterSettings = {
   kitchenPrinter: "Kitchen_Printer",
   billingPrinter: "Billing_Printer",
@@ -167,14 +172,38 @@ export async function detectQzPrinters(): Promise<string[]> {
   }
 }
 
-export async function printViaQZTray(printerName: string, printData: string): Promise<void> {
+export async function printViaQZTray(type: PrintType, printData: QzPrintData): Promise<void> {
+  const settings = loadPrinterSettings();
+  const resolvedPrinterName =
+    type === "kot" ? settings.kitchenPrinter : settings.billingPrinter;
+
   try {
     const qz = await getQzTray();
     if (!qz.websocket.isActive()) {
       await qz.websocket.connect();
     }
-    const foundPrinter = await qz.printers.find(printerName);
+
+    // Resolve from the complete printer list and require an exact match. Never let a
+    // missing billing target silently resolve to the kitchen printer (or vice versa).
+    const availablePrinters = await qz.printers.find();
+    const printerList = Array.isArray(availablePrinters)
+      ? availablePrinters.map((printer: unknown) => String(printer))
+      : availablePrinters
+        ? [String(availablePrinters)]
+        : [];
+    const foundPrinter = printerList.find(
+      (printer: string) => printer.trim().toLowerCase() === resolvedPrinterName.trim().toLowerCase(),
+    );
+    if (!foundPrinter) {
+      throw new Error(
+        `Configured ${type === "kot" ? "Kitchen" : "Billing"} printer "${resolvedPrinterName}" was not found. Print cancelled to prevent routing to another printer.`,
+      );
+    }
+
     const config = qz.configs.create(foundPrinter);
+    console.info(
+      `[PRINT ROUTING] type=${type === "kot" ? "KOT" : "BILL"} -> ${foundPrinter}`,
+    );
     await qz.print(config, [printData]);
   } catch (err) {
     console.error("QZ Tray printing failed:", err);
@@ -659,14 +688,15 @@ export function showManualReprintToast(
  * Dispatches a KOT strictly to the configured Kitchen Printer.
  */
 export async function dispatchKitchenKotPrint(
-  payload: KotPayload
+  payload: KotPayload,
+  type: "kot",
 ): Promise<{ kitchenOk: boolean }> {
   const settings = loadPrinterSettings();
   const kitchenHtml = buildKitchenKotHtml(payload);
 
   if (settings.silentBridgeEnabled) {
     try {
-      await printViaQZTray(settings.kitchenPrinter, buildKitchenEscPosText(payload));
+      await printViaQZTray(type, buildKitchenEscPosText(payload));
       toast.success(`Sent silently via QZ Tray to ${settings.kitchenPrinter}`, {
         icon: "🖨️",
         duration: 2500,
@@ -675,11 +705,9 @@ export async function dispatchKitchenKotPrint(
     } catch (err) {
       console.error("Kitchen KOT printing failed:", err);
       const errorMessage = getErrorMessage(err);
-      showManualReprintToast(
-        `QZ Tray failed for Kitchen (${settings.kitchenPrinter}): ${errorMessage}. Use manual reprint below:`,
-        kitchenHtml,
-        "",
-        { showKitchen: true, showBilling: false }
+      toast.error(
+        `Kitchen KOT was not sent to another printer. Check Kitchen Printer "${settings.kitchenPrinter}": ${errorMessage}`,
+        { duration: 6000 },
       );
       return { kitchenOk: false };
     }
@@ -693,21 +721,29 @@ export async function dispatchKitchenKotPrint(
   return { kitchenOk };
 }
 
-export async function printFinalCustomerBill(payload: FinalBillPayload): Promise<boolean> {
+export async function printFinalCustomerBill(
+  type: "bill",
+  invoiceHtml: string,
+): Promise<"printed" | "manual" | "failed"> {
   const settings = loadPrinterSettings();
-  if (!settings.silentBridgeEnabled) return false;
+  if (!settings.silentBridgeEnabled) return "manual";
 
   try {
-    await printViaQZTray(settings.billingPrinter, buildFinalBillEscPosText(payload));
+    // Print the same invoice HTML used by browser mode so UPI QR, invoice details,
+    // headers, and discount calculations stay intact on the dedicated bill printer.
+    await printViaQZTray(type, { type: "html", format: "plain", data: invoiceHtml });
     toast.success(`Final bill sent via QZ Tray to ${settings.billingPrinter}`, {
       icon: "🧾",
       duration: 2500,
     });
-    return true;
+    return "printed";
   } catch (err) {
     console.error("Final customer bill printing failed:", err);
-    toast.error(`QZ Tray bill print failed: ${getErrorMessage(err)}`);
-    return false;
+    toast.error(
+      `Bill was not sent to another printer. Check Billing Printer "${settings.billingPrinter}": ${getErrorMessage(err)}`,
+      { duration: 6000 },
+    );
+    return "failed";
   }
 }
 
@@ -746,7 +782,7 @@ export async function sendTestPrint(
               grandTotal: 409.5,
               paymentMethod: "CASH",
             });
-      await printViaQZTray(printer, rawText);
+      await printViaQZTray(target === "KITCHEN" ? "kot" : "bill", rawText);
       toast.success(`Test print sent via QZ Tray to ${printer}`, { icon: "✅" });
       return true;
     } catch (err) {
