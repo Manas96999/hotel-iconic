@@ -1163,6 +1163,7 @@ export default function PetpoojaPOSPage() {
 
     const orderIdsToBill = groupOrders.map((o: any) => o.id).filter(Boolean);
     if (orderIdsToBill.length > 0) {
+      setOrders(prev => prev.map(o => orderIdsToBill.includes(o.id) ? { ...o, status: "billing" } : o));
       fetch("/api/orders/update", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -2320,6 +2321,7 @@ export default function PetpoojaPOSPage() {
                               <span className="flex items-center gap-2">
                                 <span className="font-mono font-bold">₹{it.price * it.qty}</span>
                                 <span className="flex items-center gap-1 shrink-0">
+                                  <button title="Add 1 more (new KOT)" onClick={() => addToCart({ id: it.lastItemId, name: it.name, price: it.price })} className="w-5 h-5 rounded bg-emerald-100 text-emerald-800 font-black leading-none">+</button>
                                   {["received","pending","preparing","ready","served","billing"].includes(it.lastOrdStatus) && it.qty > 1 && (
                                     <button title="Reduce quantity by 1" onClick={async () => { const r = await editOrderItem(it.lastOrdId, it.lastItemId, it.name, it.lastItemQty, 'minus'); r.message && toast(r.message); fetchOrders(); }} className="w-5 h-5 rounded bg-amber-100 text-amber-800 font-black leading-none">−</button>
                                   )}
