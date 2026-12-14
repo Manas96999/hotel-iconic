@@ -17,7 +17,7 @@ import {
   Layers, Users, Bell, BellOff, RefreshCw, ChevronRight, 
   Sparkles, ArrowLeft, CheckCircle2, ShieldCheck, Utensils, 
   ShoppingBag, Bike, Coffee, Flame, AlertCircle, FileText,
-  Lock, KeyRound, Shield, ExternalLink, Settings
+  Lock, KeyRound, Shield, ExternalLink, Settings, Eye
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { DEFAULT_MENU_ITEMS } from "@/lib/defaultMenu";
@@ -139,6 +139,7 @@ export default function PetpoojaPOSPage() {
 
   // Selected Active Punching Context
   const [selectedTable, setSelectedTable] = useState<string | null>(null);
+  const [quickViewTable, setQuickViewTable] = useState<string | null>(null);
   const [captainsList, setCaptainsList] = useState<string[]>(DEFAULT_CAPTAINS);
   const [selectedCaptain, setSelectedCaptain] = useState<string>(DEFAULT_CAPTAINS[0]);
   const [guestPax, setGuestPax] = useState<number>(2);
@@ -666,6 +667,13 @@ export default function PetpoojaPOSPage() {
   const serviceCharge = applyServiceCharge ? Math.round(discountedSubtotal * 0.05) : 0;
   const grandTotal = discountedSubtotal + acCharge + gst + serviceCharge;
 
+  const calcTableGrandTotal = (subTotal: number) => {
+    const ac = billing.acEnabled ? acAmount(subTotal, billing) : 0;
+    const tax = Math.round((subTotal + ac) * 0.05);
+    const sc = Math.round(subTotal * 0.05);
+    return subTotal + ac + tax + sc;
+  };
+
   const printKOTSlip = async (
     tableNumber: string,
     orderNumber: string | number,
@@ -779,11 +787,12 @@ export default function PetpoojaPOSPage() {
         console.error("POS order response did not include an id; KOT print was skipped for deduplication safety.");
       }
 
-      // Reset cart and switch to bill view so staff sees running KOT
+      // Reset cart and return to tables view
       setCart({});
       setCookingNotes("");
       fetchOrders();
-      setMobilePunchView('cart');
+      setSelectedTable(null);
+      setActiveView('tables');
       return data.order?.id || null;
     } catch (err: any) {
       toast.error(err.message || "Failed to punch KOT");
@@ -1256,6 +1265,18 @@ export default function PetpoojaPOSPage() {
   useEffect(() => {
     if (!selectedTable && activeView !== 'quick_bill') return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "F6") {
+        e.preventDefault();
+        if (cartItemCount > 0 && !isPunching) {
+          handlePunchKOT();
+        }
+        return;
+      }
+      if (e.key === "F2") {
+        e.preventDefault();
+        document.getElementById("pos-print-bill-btn")?.click();
+        return;
+      }
       if (e.key !== "Enter" || e.repeat) return;
       const tag = (document.activeElement as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON") return;
@@ -1732,7 +1753,7 @@ export default function PetpoojaPOSPage() {
                       <div className="my-0.5 px-1.5 py-0.5 bg-yellow-200/80 rounded-md border border-yellow-500/50">
                         <div className="flex items-baseline justify-between leading-tight">
                           <span className="text-[9px] text-yellow-950 font-bold">{t.itemCount} Items · {t.elapsedMinutes}m</span>
-                          <span className="text-xs font-black text-yellow-950 font-mono">₹{t.total}</span>
+                          <span className="text-xs font-black text-yellow-950 font-mono">₹{calcTableGrandTotal(t.total)}</span>
                         </div>
                       </div>
                     )}
@@ -1741,27 +1762,42 @@ export default function PetpoojaPOSPage() {
                       <div className="my-0.5 px-1.5 py-0.5 bg-emerald-200/80 rounded-md border border-emerald-600/50">
                         <div className="flex items-baseline justify-between leading-tight">
                           <span className="text-[9px] text-emerald-950 font-bold">Bill Due</span>
-                          <span className="text-xs font-black text-emerald-950 font-mono">₹{t.total}</span>
+                          <span className="text-xs font-black text-emerald-950 font-mono">₹{calcTableGrandTotal(t.total)}</span>
                         </div>
                       </div>
                     )}
 
                     {/* Tile Footer Action */}
-                    <div className="pt-1 border-t border-black/10 flex items-center justify-between text-xs text-gray-800">
-                      {isFree ? (
-                        <>
-                          <span className="text-[9px] sm:text-[10px] font-bold text-emerald-950 flex items-center gap-0.5">
-                            ⚡ Punch
+                    {!isFree && (
+                      <div className="pt-1 border-t border-black/10 flex items-center justify-between text-xs text-gray-800">
+                        <span className="text-[9px] sm:text-[10px] font-bold text-gray-900">Settle</span>
+                        <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
+                          <span
+                            role="button"
+                            title="View running items"
+                            onClick={() => setQuickViewTable(t.tableNumber)}
+                            className="p-1 rounded bg-white/80 hover:bg-white text-gray-800 border border-black/15 cursor-pointer"
+                          >
+                            <Eye size={11} />
                           </span>
-                          <ChevronRight size={11} className="text-emerald-900 group-hover:translate-x-1 transition-transform" />
-                        </>
-                      ) : (
-                        <>
-                          <span className="text-[9px] sm:text-[10px] font-bold text-gray-900">Settle</span>
-                          <ChevronRight size={11} className="text-gray-700 group-hover:translate-x-1 transition-transform" />
-                        </>
-                      )}
-                    </div>
+                          <span
+                            role="button"
+                            title="Print Bill"
+                            onClick={() => {
+                              const grp = tableGroups[t.tableNumber];
+                              if (!grp) return;
+                              const ac = billing.acEnabled ? acAmount(grp.total, billing) : 0;
+                              const tax = Math.round((grp.total + ac) * 0.05);
+                              const sc = Math.round(grp.total * 0.05);
+                              printOfficialInvoice(grp.table, grp.orders, grp.total, 0, tax, sc, grp.total + ac + tax + sc);
+                            }}
+                            className="p-1 rounded bg-gray-900 hover:bg-black text-white cursor-pointer"
+                          >
+                            <Printer size={11} />
+                          </span>
+                        </div>
+                      </div>
+                    )}
                   </button>
                 );
               })}
@@ -2467,6 +2503,7 @@ export default function PetpoojaPOSPage() {
                   {((activeGroup && activeGroup.orders.length > 0) || (cartItemCount > 0 && activeView !== 'quick_bill')) && (
                     <div className="space-y-2">
                       <button
+                        id="pos-print-bill-btn"
                         onClick={async () => {
                           let ordersToPrint = activeGroup ? [...activeGroup.orders] : [];
                           const tableNum = activeGroup?.table || selectedTable || "";
@@ -3653,6 +3690,37 @@ export default function PetpoojaPOSPage() {
         onClose={() => setIsPrinterModalOpen(false)}
       />
       </div>
+      {/* QUICK VIEW RUNNING ITEMS MODAL (EYE ICON) */}
+      {quickViewTable && tableGroups[quickViewTable] && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setQuickViewTable(null)}>
+          <div className="bg-white rounded-2xl shadow-xl max-w-sm w-full p-4 space-y-3" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b pb-2">
+              <h3 className="font-black text-sm text-gray-900">
+                {formatPosTableLabel(quickViewTable, tablesList.find(t => t.tableNumber === quickViewTable)?.sectionName || "")} — Running Items
+              </h3>
+              <button onClick={() => setQuickViewTable(null)} className="p-1 rounded-lg hover:bg-gray-100 text-gray-500">
+                <X size={16} />
+              </button>
+            </div>
+            <div className="max-h-64 overflow-y-auto space-y-1.5 text-xs">
+              {tableGroups[quickViewTable].orders.flatMap((ord: any) => {
+                let items: any[] = [];
+                try { items = typeof ord.items === "string" ? JSON.parse(ord.items) : ord.items; } catch {}
+                return (Array.isArray(items) ? items : []).filter((i: any) => i.id !== "NOTE");
+              }).map((it: any, idx: number) => (
+                <div key={idx} className="flex justify-between items-center py-1 border-b border-gray-100 last:border-0">
+                  <span className="font-medium text-gray-800">{it.qty}x {it.name}</span>
+                  <span className="font-mono font-bold text-gray-900">₹{Number(it.price) * Number(it.qty)}</span>
+                </div>
+              ))}
+            </div>
+            <div className="flex items-center justify-between pt-2 border-t font-black text-sm">
+              <span>Grand Total (incl. taxes)</span>
+              <span className="font-mono">₹{calcTableGrandTotal(tableGroups[quickViewTable].total)}</span>
+            </div>
+          </div>
+        </div>
+      )}
     </StationSecurityGuard>
   );
 }
