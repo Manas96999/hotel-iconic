@@ -423,9 +423,7 @@ export default function PetpoojaPOSPage() {
           const seen = new Set<string>();
           const deduped = json.orders.filter((o: any) => {
             const ts = String(o.updated_at || o.created_at || "").slice(0, 16);
-            const key = o.invoice_number
-              ? `inv:${o.invoice_number}`
-              : `${o.table_number}::${ts}::${o.total_amount}`;
+            const key = `${o.table_number}::${ts}::${o.total_amount}`;
             if (seen.has(key)) return false;
             seen.add(key);
             return true;
@@ -1785,7 +1783,7 @@ export default function PetpoojaPOSPage() {
 
                     {/* Tile Footer Action */}
                     {!isFree && (
-                      <div className="pt-1 border-t border-black/10 flex items-center justify-end text-xs text-gray-800">
+                      <div className="pt-1 border-t border-black/10 flex items-center justify-center text-xs text-gray-800">
                         <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
                           <span
                             role="button"
