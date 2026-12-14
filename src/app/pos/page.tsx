@@ -3039,6 +3039,18 @@ export default function PetpoojaPOSPage() {
                         </tr>
                       )}
                     </tbody>
+                    {settledOrders.length > 0 && (
+                      <tfoot className="bg-gray-50 border-t-2 border-gray-200 font-black text-xs text-gray-900">
+                        <tr>
+                          <td colSpan={3} className="p-3 text-right uppercase tracking-wider text-gray-600">
+                            Total ({regStats.totalBills} Bills)
+                          </td>
+                          <td className="p-3 font-mono text-emerald-700">₹{regStats.gross}</td>
+                          <td className="p-3 font-mono text-amber-700">₹{regStats.gst + regStats.sc}</td>
+                          <td colSpan={2} className="p-3"></td>
+                        </tr>
+                      </tfoot>
+                    )}
                   </table>
                 </div>
               </div>
