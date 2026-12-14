@@ -422,8 +422,9 @@ export default function PetpoojaPOSPage() {
         if (json.success && Array.isArray(json.orders)) {
           const seen = new Set<string>();
           const deduped = json.orders.filter((o: any) => {
-            const ts = String(o.updated_at || o.created_at || "").slice(0, 16);
-            const key = `${o.table_number}::${ts}::${o.total_amount}`;
+            const ms = new Date(o.paid_at || o.updated_at || o.created_at || 0).getTime();
+            const bucket = Math.floor(ms / 300000);
+            const key = `${o.table_number}::${bucket}::${o.total_amount}`;
             if (seen.has(key)) return false;
             seen.add(key);
             return true;
@@ -584,6 +585,7 @@ export default function PetpoojaPOSPage() {
     const cartKey = choices.length ? `${item.id}::${selectedName}` : String(item.id);
     const selectedItem = { ...item, name: selectedName, menuBaseName: sourceName, _cartKey: cartKey };
     lastAddedCartKeyRef.current = cartKey;
+    setSearchQuery("");
     setCart(prev => ({
       ...prev,
       [cartKey]: {
