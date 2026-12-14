@@ -299,7 +299,7 @@ export async function POST(req: Request) {
     // only orders that are ready / served move to 'billing'.
     let idsToUpdate = cleanOrderIds;
     if (status === 'billing') {
-      idsToUpdate = dbOrders.filter((o: any) => ['ready', 'served', 'billing'].includes(o.status)).map((o: any) => o.id);
+      idsToUpdate = dbOrders.filter((o: any) => ['received', 'pending', 'preparing', 'ready', 'served', 'billing'].includes(o.status)).map((o: any) => o.id);
       if (idsToUpdate.length === 0) {
         return fail('Your food is still being prepared. The bill can be requested once it is served.', 409);
       }
