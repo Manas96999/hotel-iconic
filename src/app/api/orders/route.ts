@@ -120,7 +120,10 @@ export async function POST(req: Request) {
         continue;
       }
       if (menuDbItem) {
-        totalAmount += Number(menuDbItem.price) * qty;
+        const effectivePrice = (isStaff && item.price !== undefined && Number.isFinite(Number(item.price)) && Number(item.price) >= 0)
+          ? Number(item.price)
+          : Number(menuDbItem.price);
+        totalAmount += effectivePrice * qty;
         const requestedName = sanitizeText(item.name);
         const orderName = requestedName && isValidMenuNameChoice(menuDbItem.name, requestedName)
           ? requestedName
@@ -130,7 +133,7 @@ export async function POST(req: Request) {
           name: orderName,
           qty,
           image: menuDbItem.image_url,
-          price: Number(menuDbItem.price),
+          price: effectivePrice,
         });
       } else if (isStaff && item.name && item.price !== undefined) {
         // Authenticated staff may enter custom off-menu items
