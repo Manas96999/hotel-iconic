@@ -4,23 +4,25 @@ import { CartItem, useCartStore } from "@/lib/store"
 import Image from "next/image"
 import React from "react"
 import { Trash2 } from "lucide-react"
+import { getMenuCartKey } from "@/lib/menuNameChoices"
 
 function CheckOutItem({ item }: { item: CartItem }) {
   const removeItem = useCartStore(s => s.removeItem)
   const incrementItem = useCartStore(s => s.incrementItem)
   const decrementItem = useCartStore(s => s.decrementItem)
   const qty = item.itemCount
+  const cartKey = getMenuCartKey(item)
 
   const handleUpdate = (newQty: number) => {
     if (newQty < 1) {
-      removeItem(String(item._id))
+      removeItem(cartKey)
       return
     }
 
     if (newQty > qty) {
-      incrementItem(String(item._id))
+      incrementItem(cartKey)
     } else {
-      decrementItem(String(item._id))
+      decrementItem(cartKey)
     }
   }
 
@@ -50,7 +52,7 @@ function CheckOutItem({ item }: { item: CartItem }) {
             ) : null}
           </div>
           <button 
-            onClick={() => removeItem(String(item._id))}
+            onClick={() => removeItem(cartKey)}
             className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-md transition"
             title="Remove item"
           >

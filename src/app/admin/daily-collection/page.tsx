@@ -40,6 +40,7 @@ export default function DailyCollectionPage() {
   const [step, setStep] = useState(0);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
   const [data, setData] = useState<any>(null);
   const [manualEntry, setManualEntry] = useState(false);
   const [amounts, setAmounts] = useState<Amounts>({
@@ -71,31 +72,32 @@ export default function DailyCollectionPage() {
       setData(result);
       const stats: CollectionStats = result.liveStats || EMPTY_STATS;
       const report = result.closedReport;
+      const savedEntry = report || result.draft;
       const prior = result.previousReport;
-      setManualEntry(report?.manual_entry === true);
+      setManualEntry(savedEntry?.manual_entry === true);
       setAmounts({
-        previousBalance: Number(report?.previous_day_balance ?? report?.opening_float ?? prior?.physical_cash ?? prior?.final_cash_balance ?? 0),
-        expense: Number(report?.cash_expense ?? report?.cash_drops ?? 0),
-        withdrawal: Number(report?.cash_withdrawal ?? 0),
-        topUp: Number(report?.cash_top_up ?? 0),
-        salesReturn: Number(report?.cash_sales_return ?? 0),
-        grossSales: Number(report?.gross_sales ?? stats.grossSales),
-        netSales: Number(report?.net_sales ?? stats.netSales),
-        tax: Number(report?.total_tax ?? stats.totalTax),
-        serviceCharge: Number(report?.service_charge ?? stats.serviceCharge),
-        totalBills: Number(report?.total_bills ?? stats.totalBills),
-        cash: Number(report?.system_cash ?? stats.systemCash),
-        upi: Number(report?.system_upi ?? stats.systemUpi),
-        card: Number(report?.payment_details?.card ?? report?.final_card_total ?? 0),
-        other: Number(report?.system_other ?? stats.systemOther),
+        previousBalance: Number(savedEntry?.previous_day_balance ?? savedEntry?.opening_float ?? prior?.physical_cash ?? prior?.final_cash_balance ?? 0),
+        expense: Number(savedEntry?.cash_expense ?? savedEntry?.cash_drops ?? 0),
+        withdrawal: Number(savedEntry?.cash_withdrawal ?? 0),
+        topUp: Number(savedEntry?.cash_top_up ?? 0),
+        salesReturn: Number(savedEntry?.cash_sales_return ?? 0),
+        grossSales: Number(savedEntry?.gross_sales ?? stats.grossSales),
+        netSales: Number(savedEntry?.net_sales ?? stats.netSales),
+        tax: Number(savedEntry?.total_tax ?? stats.totalTax),
+        serviceCharge: Number(savedEntry?.service_charge ?? stats.serviceCharge),
+        totalBills: Number(savedEntry?.total_bills ?? stats.totalBills),
+        cash: Number(savedEntry?.system_cash ?? stats.systemCash),
+        upi: Number(savedEntry?.system_upi ?? stats.systemUpi),
+        card: Number(savedEntry?.payment_details?.card ?? savedEntry?.final_card_total ?? 0),
+        other: Number(savedEntry?.system_other ?? stats.systemOther),
       });
-      setSummary(report?.order_summary || stats.orderSummary || {});
-      const savedDenominations = report?.denominations;
+      setSummary(savedEntry?.order_summary || stats.orderSummary || {});
+      const savedDenominations = savedEntry?.denominations;
       setDenominations(savedDenominations ? { ...EMPTY_DENOMINATIONS, ...savedDenominations } : EMPTY_DENOMINATIONS);
-      setPhysicalCash(Number(report?.physical_cash || 0));
+      setPhysicalCash(Number(savedEntry?.physical_cash || 0));
       const hasSavedDenominations = savedDenominations && Object.values(savedDenominations).some((count: any) => Number(count) > 0);
-      setCashCountMode(hasSavedDenominations ? 'denominations' : report?.physical_cash ? 'manual' : 'denominations');
-      setNotes(String(report?.notes || ''));
+      setCashCountMode(savedEntry?.cash_count_mode === 'manual' ? 'manual' : hasSavedDenominations ? 'denominations' : savedEntry?.physical_cash ? 'manual' : 'denominations');
+      setNotes(String(savedEntry?.notes || ''));
       setStep(0);
     } catch (error: any) {
       toast.error(error.message || 'Could not load daily collection');
@@ -181,6 +183,52 @@ export default function DailyCollectionPage() {
     }
   };
 
+  const saveDraft = async () => {
+    if (!data || !date) return;
+    setSavingDraft(true);
+    try {
+      const orderSummary = Object.fromEntries(ORDER_CATEGORIES.map(([key]) => [key, summary[key] || { count: 0, amount: 0 }]));
+      const response = await fetch('/api/admin/day-close', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'save_draft',
+          date,
+          opening_float: amounts.previousBalance,
+          previous_day_balance: amounts.previousBalance,
+          cash_expense: amounts.expense,
+          cash_withdrawal: amounts.withdrawal,
+          cash_top_up: amounts.topUp,
+          cash_sales_return: amounts.salesReturn,
+          system_cash: effectiveCash,
+          system_upi: effectiveUpi,
+          system_other: effectiveOther,
+          gross_sales: effectiveGross,
+          net_sales: effectiveNet,
+          total_tax: effectiveTax,
+          service_charge: effectiveServiceCharge,
+          total_bills: effectiveBills,
+          cash_drops: amounts.expense,
+          final_card_total: amounts.card,
+          physical_cash: countedCash,
+          cash_count_mode: cashCountMode,
+          denominations,
+          notes,
+          manual_entry: manualEntry,
+          order_summary: orderSummary,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.message || 'Could not save daily collection draft');
+      setData((current: any) => current ? { ...current, draft: result.draft } : current);
+      toast.success('Draft saved. You can return to this date and continue later.');
+    } catch (error: any) {
+      toast.error(error.message || 'Could not save daily collection draft');
+    } finally {
+      setSavingDraft(false);
+    }
+  };
+
   const businessWindow = data?.businessWindow;
   const formatDateTime = (value?: string) => value ? new Date(value).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '';
 
@@ -206,6 +254,7 @@ export default function DailyCollectionPage() {
         {businessWindow && <div className="bg-blue-50 border border-blue-100 rounded-xl px-4 py-2.5 text-xs text-blue-900 flex flex-wrap gap-x-5 gap-y-1">
           <span><b>Business date:</b> {date}</span><span><b>Window:</b> {formatDateTime(businessWindow.start)} – {formatDateTime(businessWindow.end)}</span>
           {closedReport && <span className="text-emerald-800 font-bold">Saved {formatDateTime(closedReport.closed_at)} · {closedReport.status}</span>}
+          {!closedReport && data?.draft && <span className="text-blue-800 font-bold">Draft saved {formatDateTime(data.draft.updated_at)} · not finalized</span>}
         </div>}
 
         <div className="bg-white p-2 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row gap-1 print:hidden">
@@ -235,7 +284,7 @@ export default function DailyCollectionPage() {
 
             <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
-                <div><h2 className="font-black text-slate-900">Day End Overview</h2><p className="text-xs text-slate-500 mt-1">System totals are loaded from completed orders. Enable manual entry to correct them.</p></div>
+                <div><h2 className="font-black text-slate-900">Day End Overview</h2><p className="text-xs text-slate-500 mt-1">System totals are loaded from completed orders. Enable manual entry to correct them, then use Save Draft to keep your changes before finalizing.</p></div>
                 <div className="flex p-1 bg-slate-100 rounded-xl">
                   <button onClick={() => {
                     setManualEntry(false);
@@ -345,7 +394,10 @@ export default function DailyCollectionPage() {
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 print:hidden">
             <button onClick={() => setStep(current => Math.max(0, current - 1))} disabled={step === 0} className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 disabled:opacity-40"><ArrowLeft size={16} /> Back</button>
             <div className="text-xs text-slate-400">Step {step + 1} of {STEPS.length}</div>
-            <button onClick={() => setStep(current => Math.min(STEPS.length - 1, current + 1))} disabled={step === STEPS.length - 1} className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-40">Next <ArrowRight size={16} /></button>
+            <div className="w-full sm:w-auto flex flex-col sm:flex-row gap-2">
+              <button onClick={saveDraft} disabled={savingDraft || saving || loading || Boolean(closedReport)} title={closedReport ? 'This date is finalized. Use Update Daily Collection to save changes.' : undefined} className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-white px-4 py-2.5 text-sm font-bold text-amber-800 disabled:opacity-50"><Save size={16} />{savingDraft ? 'Saving draft…' : 'Save Draft'}</button>
+              <button onClick={() => setStep(current => Math.min(STEPS.length - 1, current + 1))} disabled={step === STEPS.length - 1} className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-40">Next <ArrowRight size={16} /></button>
+            </div>
           </div>
 
           {Array.isArray(data.allReports) && data.allReports.length > 0 && <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 print:hidden"><h2 className="font-black text-slate-900 mb-3">Recent Daily Collections</h2><div className="overflow-x-auto"><table className="w-full min-w-[700px] text-sm"><thead className="text-[10px] uppercase tracking-wider text-slate-500 bg-slate-50"><tr><th className="text-left p-2.5">Business Date</th><th className="text-right p-2.5">Bills</th><th className="text-right p-2.5">Gross Sales</th><th className="text-right p-2.5">Cash Count</th><th className="text-right p-2.5">Variance</th><th className="text-center p-2.5">Status</th></tr></thead><tbody>{data.allReports.slice(0, 8).map((report: any) => <tr key={report.id} className="border-t border-slate-100 hover:bg-slate-50 cursor-pointer" onClick={() => setDate(report.date)}><td className="p-2.5 font-bold">{report.date}{report.date === date && <span className="ml-2 text-[10px] text-amber-700">SELECTED</span>}</td><td className="p-2.5 text-right">{report.total_bills}</td><td className="p-2.5 text-right font-mono">{money(report.gross_sales)}</td><td className="p-2.5 text-right font-mono">{money(report.physical_cash)}</td><td className="p-2.5 text-right font-mono">{money(report.variance)}</td><td className="p-2.5 text-center"><span className={`text-[10px] rounded-full px-2 py-1 font-black ${report.status === 'BALANCED' ? 'bg-emerald-100 text-emerald-800' : report.status === 'OVERAGE' ? 'bg-blue-100 text-blue-800' : 'bg-rose-100 text-rose-800'}`}>{report.status}</span></td></tr>)}</tbody></table></div></section>}

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { isStaffAuthorized } from '@/lib/staffAuth';
-import { isOwnerAuthorized } from '@/lib/ownerAuth';
+import { isOwnerAuthorized, isPosAuthorized } from '@/lib/ownerAuth';
 import { allocateInvoiceNo } from '@/lib/invoice';
 import { getSupabaseAdmin } from '@/lib/serverSupabase';
 
@@ -33,7 +33,7 @@ function discountableSubtotal(items: any[]): number {
 // Staff-only: returns the (stable) sequential invoice number for a bill's order ids.
 export async function POST(req: Request) {
   try {
-    if (!((await isStaffAuthorized(req)) || (await isOwnerAuthorized(req)))) {
+    if (!((await isStaffAuthorized(req)) || (await isOwnerAuthorized(req)) || (await isPosAuthorized(req)))) {
       return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 403 });
     }
     const { orderIds, discountMode, discountValue } = await req.json();

@@ -2,7 +2,7 @@ import { loadBilling } from '@/lib/billingServer';
 import { acAmount } from '@/lib/billing';
 import { NextResponse, after } from 'next/server';
 import { isStaffAuthorized, isCashierAuthorized } from '@/lib/staffAuth';
-import { isOwnerAuthorized } from '@/lib/ownerAuth';
+import { isOwnerAuthorized, isPosAuthorized } from '@/lib/ownerAuth';
 import { verifyTableToken } from '@/lib/security';
 import { withTimeout } from '@/lib/supabaseBreaker';
 import { getSupabaseAdmin } from '@/lib/serverSupabase';
@@ -105,8 +105,9 @@ export async function POST(req: Request) {
 
     // 3. Authorization. Everything requires staff EXCEPT a guest asking for their own table's bill.
     const isOwner = await isOwnerAuthorized(req);
-    const isAuthorizedStaff = (await isStaffAuthorized(req)) || isOwner;
-    const actor = isOwner ? 'owner' : isAuthorizedStaff ? 'staff' : 'guest';
+    const isPos = await isPosAuthorized(req);
+    const isAuthorizedStaff = (await isStaffAuthorized(req)) || isOwner || isPos;
+    const actor = isOwner ? 'owner' : isPos ? 'pos' : isAuthorizedStaff ? 'staff' : 'guest';
     const cleanReason = typeof reason === 'string' ? reason.replace(/[<>]/g, '').trim().slice(0, 200) : '';
     const isCustomerBillRequest = status === 'billing' && !newTableNumber && !paymentMethod;
     if (!isAuthorizedStaff && !isCustomerBillRequest) {
@@ -199,7 +200,7 @@ export async function POST(req: Request) {
     const isCompleting = status === 'completed';
 
     if (cleanPaymentMethod || cleanPhone || isCompleting) {
-      if ((cleanPaymentMethod || isCompleting) && !(await isCashierAuthorized(req))) {
+      if ((cleanPaymentMethod || isCompleting) && !(await isCashierAuthorized(req)) && !isPos) {
         return fail('Only the cashier / POS counter can settle bills. Unlock this device with the Cashier PIN.', 403);
       }
       const toSettle = isCompleting ? dbOrders.filter(o => o.status !== 'completed') : dbOrders;

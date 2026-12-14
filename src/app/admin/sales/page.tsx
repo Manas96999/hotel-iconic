@@ -286,19 +286,32 @@ export default function SalesReport() {
     const [eY, eM, eD] = endDate.split('-').map(Number);
     const endObj = new Date(eY, eM - 1, eD + 1, dayStartHour, 0, 0, -1); // business day ends at the next day's start hour
 
-    let data: any[] | null = null;
+    let consolidatedData: ConsolidatedBill[] | null = null;
     let error: any = null;
     try {
-      const salesRes = await fetch(`/api/orders?status=completed,billing&limit=5000&from=${encodeURIComponent(startObj.toISOString())}&to=${encodeURIComponent(endObj.toISOString())}`, { cache: 'no-store' });
-      const salesJson = salesRes.ok ? await salesRes.json() : null;
-      if (salesJson?.success) data = salesJson.orders; else error = new Error('Failed to load sales');
+      const [salesRes, paidRes] = await Promise.all([
+        fetch(`/api/orders?status=completed,billing&limit=5000&from=${encodeURIComponent(startObj.toISOString())}&to=${encodeURIComponent(endObj.toISOString())}`, { cache: 'no-store' }),
+        fetch('/api/orders?status=paid&limit=5000', { cache: 'no-store' }),
+      ]);
+      const [salesJson, paidJson] = await Promise.all([
+        salesRes.ok ? salesRes.json() : null,
+        paidRes.ok ? paidRes.json() : null,
+      ]);
+      if (salesJson?.success && paidJson?.success) {
+        const inRangePaidBills = consolidateOrders(paidJson.orders || []).filter(bill => {
+          const paidAt = new Date(bill.settled_at || bill.created_at).getTime();
+          return paidAt >= startObj.getTime() && paidAt <= endObj.getTime();
+        });
+        consolidatedData = [...consolidateOrders(salesJson.orders || []), ...inRangePaidBills]
+          .sort((a, b) => new Date(b.settled_at || b.created_at).getTime() - new Date(a.settled_at || a.created_at).getTime());
+      } else error = new Error('Failed to load sales');
     } catch (e) { error = e; }
 
     if (error) {
       console.error(error);
       toast.error("Failed to load sales data");
-    } else if (data) {
-      const consolidated = consolidateOrders(data);
+    } else if (consolidatedData) {
+      const consolidated = consolidatedData;
       setOrders(consolidated);
       
       const rev = consolidated.reduce((acc, b) => acc + b.grand_total, 0);

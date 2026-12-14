@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { isStaffAuthorized } from '@/lib/staffAuth';
-import { isOwnerAuthorized } from '@/lib/ownerAuth';
+import { isOwnerAuthorized, isPosAuthorized } from '@/lib/ownerAuth';
 import { readState, updateState } from '@/lib/appState';
 import { generateTableToken as signTableToken } from '@/lib/security';
 import { TableSection, DEFAULT_TABLE_SECTIONS, extractAllTableNumbers } from '@/lib/tableConfig';
@@ -26,7 +26,7 @@ export function generateTableToken(tableNumber: string) {
 }
 
 export async function GET(req: Request) {
-  if (!(await isStaffAuthorized(req)) && !(await isOwnerAuthorized(req))) {
+  if (!(await isStaffAuthorized(req)) && !(await isOwnerAuthorized(req)) && !(await isPosAuthorized(req))) {
     return NextResponse.json(
       { success: false, message: 'Unauthorized: Staff or Owner credentials required to access table QR keys.' },
       { status: 401 }

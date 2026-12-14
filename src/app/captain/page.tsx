@@ -24,6 +24,7 @@ import { Lock } from "lucide-react";
 // Captains List
 import { DEFAULT_MENU_ITEMS } from "@/lib/defaultMenu";
 import { generateShortCode } from "@/lib/menuSource";
+import { getMenuNameChoices } from "@/lib/menuNameChoices";
 import { TableSection, DEFAULT_TABLE_SECTIONS, extractAllTableNumbers, getSectionNameForTable } from "@/lib/tableConfig";
 
 const DEFAULT_CAPTAINS = [
@@ -52,6 +53,7 @@ export default function CaptainPortal() {
 
   // Punching Cart state: { [itemId]: { item, qty } }
   const [cart, setCart] = useState<{ [id: string]: { item: any; qty: number } }>({});
+  const [menuNameSelections, setMenuNameSelections] = useState<Record<string, string>>({});
   const [cookingNotes, setCookingNotes] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState("ALL");
@@ -297,33 +299,49 @@ export default function CaptainPortal() {
 
   // Cart Helpers
   const addToCart = (item: any) => {
+    const sourceName = item.menuBaseName || item.name;
+    const choices = getMenuNameChoices(sourceName);
+    const selectedName = choices.length ? (item.name !== sourceName ? item.name : menuNameSelections[item.id]) : item.name;
+    if (choices.length && !selectedName) {
+      toast.error("Choose the dish option before adding it");
+      return;
+    }
+    const cartKey = choices.length ? `${item.id}::${selectedName}` : String(item.id);
+    const selectedItem = { ...item, name: selectedName, menuBaseName: sourceName, _cartKey: cartKey };
     if (typeof window !== 'undefined' && 'vibrate' in navigator) {
       navigator.vibrate(15);
     }
     setCart(prev => ({
       ...prev,
-      [item.id]: {
-        item,
-        qty: (prev[item.id]?.qty || 0) + 1
+      [cartKey]: {
+        item: selectedItem,
+        qty: (prev[cartKey]?.qty || 0) + 1
       }
     }));
   };
 
-  const removeFromCart = (itemId: string) => {
+  const removeFromCart = (itemId: string, preferredName?: string) => {
     if (typeof window !== 'undefined' && 'vibrate' in navigator) {
       navigator.vibrate(15);
     }
     setCart(prev => {
-      const existing = prev[itemId];
+      const preferredKey = preferredName
+        ? Object.keys(prev).find(key => (key === itemId || key.startsWith(`${itemId}::`)) && prev[key]?.item?.name === preferredName)
+        : undefined;
+      const selectedKey = menuNameSelections[itemId] ? `${itemId}::${menuNameSelections[itemId]}` : "";
+      const keys = Object.keys(prev).filter(key => key === itemId || key.startsWith(`${itemId}::`));
+      const matchedKey = preferredKey || (selectedKey && prev[selectedKey] ? selectedKey : keys[keys.length - 1]);
+      if (!matchedKey) return prev;
+      const existing = prev[matchedKey];
       if (!existing) return prev;
       if (existing.qty <= 1) {
         const copy = { ...prev };
-        delete copy[itemId];
+        delete copy[matchedKey];
         return copy;
       }
       return {
         ...prev,
-        [itemId]: {
+        [matchedKey]: {
           ...existing,
           qty: existing.qty - 1
         }
@@ -352,10 +370,13 @@ export default function CaptainPortal() {
       repeatItems.forEach((it: any) => {
         const id = String(it.id);
         const qty = Math.max(1, Number(it.qty || 1));
-        const item = menuItems.find(m => String(m.id) === id) || it;
-        next[id] = {
+        const menuItem = menuItems.find(m => String(m.id) === id);
+        const item = menuItem ? { ...menuItem, name: it.name || menuItem.name, menuBaseName: menuItem.name } : it;
+        const cartKey = item.name !== item.menuBaseName ? `${id}::${item.name}` : id;
+        item._cartKey = cartKey;
+        next[cartKey] = {
           item,
-          qty: (next[id]?.qty || 0) + qty,
+          qty: (next[cartKey]?.qty || 0) + qty,
         };
       });
       return next;
@@ -1081,7 +1102,8 @@ export default function CaptainPortal() {
                   </div>
                 ) : (
                   filteredMenuItems.map(item => {
-                  const qtyInCart = cart[item.id]?.qty || 0;
+                  const qtyInCart = Object.values(cart).filter(entry => String(entry.item.id) === String(item.id)).reduce((sum, entry) => sum + entry.qty, 0);
+                  const nameChoices = getMenuNameChoices(item.name);
 
                   return (
                     <div
@@ -1104,6 +1126,17 @@ export default function CaptainPortal() {
                           <div className="font-bold text-gray-900 text-xs sm:text-sm leading-tight">
                             {item.name}
                           </div>
+                          {nameChoices.length > 0 && (
+                            <select
+                              value={menuNameSelections[item.id] || ""}
+                              onChange={(event) => setMenuNameSelections(prev => ({ ...prev, [item.id]: event.target.value }))}
+                              className="mt-1.5 w-full max-w-44 rounded-lg border border-[#d8cbb7] bg-white px-2 py-1.5 text-[10px] font-bold text-gray-800"
+                              aria-label={`Choose ${item.name} option`}
+                            >
+                              <option value="">Choose option</option>
+                              {nameChoices.map(choice => <option key={choice} value={choice}>{choice}</option>)}
+                            </select>
+                          )}
                           <div className="font-extrabold text-xs text-[#A18D6D] mt-0.5">
                             ₹{item.price}
                           </div>
@@ -1127,12 +1160,19 @@ export default function CaptainPortal() {
                                 if (val !== null) {
                                   const parsed = parseInt(val.trim(), 10);
                                   if (!isNaN(parsed) && parsed >= 0) {
+                                    const selectedName = nameChoices.length ? menuNameSelections[item.id] : item.name;
+                                    if (nameChoices.length && !selectedName) {
+                                      toast.error("Choose the dish option first");
+                                      return;
+                                    }
+                                    const cartKey = nameChoices.length ? `${item.id}::${selectedName}` : String(item.id);
+                                    const selectedItem = { ...item, name: selectedName, menuBaseName: item.name, _cartKey: cartKey };
                                     setCart(prev => {
                                       const copy = { ...prev };
                                       if (parsed === 0) {
-                                        delete copy[item.id];
+                                        delete copy[cartKey];
                                       } else {
-                                        copy[item.id] = { item, qty: parsed };
+                                        copy[cartKey] = { item: selectedItem, qty: parsed };
                                       }
                                       return copy;
                                     });
@@ -1201,13 +1241,13 @@ export default function CaptainPortal() {
               <div className="max-w-4xl mx-auto space-y-2">
                 <div className="max-h-24 overflow-y-auto rounded-xl border border-zinc-200 bg-zinc-50 p-2">
                   {cartItems.map(({ item, qty }) => (
-                    <div key={item.id} className="flex items-center justify-between gap-2 py-1.5 text-xs">
+                    <div key={item._cartKey || item.id} className="flex items-center justify-between gap-2 py-1.5 text-xs">
                       <span className="font-semibold text-zinc-800 truncate flex-1">{qty}x {item.name}</span>
                       <span className="font-mono font-bold text-zinc-700 shrink-0">₹{Number(item.price) * qty}</span>
                       <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
-                          onClick={() => removeFromCart(item.id)}
+                          onClick={() => removeFromCart(item.id, item.name)}
                           title={`Reduce ${item.name}`}
                           className="w-7 h-7 rounded-lg bg-zinc-200 text-zinc-900 font-black hover:bg-zinc-300"
                         >
@@ -1226,7 +1266,7 @@ export default function CaptainPortal() {
                           onClick={() => {
                             setCart(prev => {
                               const next = { ...prev };
-                              delete next[item.id];
+                              delete next[item._cartKey || item.id];
                               return next;
                             });
                           }}

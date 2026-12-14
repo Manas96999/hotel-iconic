@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { DEFAULT_MENU_ITEMS } from "@/lib/defaultMenu";
-import { TableSection, DEFAULT_TABLE_SECTIONS, extractAllTableNumbers, getSectionNameForTable } from "@/lib/tableConfig";
+import { TableSection, DEFAULT_TABLE_SECTIONS, compareTableCodes, extractAllTableNumbers, formatPosTableLabel, getSectionNameForTable, normalizeTableCodeForSection } from "@/lib/tableConfig";
 import { openWhatsApp, formatBillWhatsAppMessage } from "@/lib/whatsapp";
 import StationSecurityGuard, { lockCurrentStation } from "@/components/common/StationSecurityGuard";
 import PrinterSettingsModal from "@/components/common/PrinterSettingsModal";
@@ -35,6 +35,7 @@ import {
   shouldRetryKotPrint,
 } from "@/lib/printerService";
 import { generateShortCode } from "@/lib/menuSource";
+import { getMenuNameChoices } from "@/lib/menuNameChoices";
 
 const DEFAULT_CAPTAINS = [
   "Cashier Counter",
@@ -146,6 +147,7 @@ export default function PetpoojaPOSPage() {
 
   // Punching Cart: { [itemId]: { item, qty, note } }
   const [cart, setCart] = useState<{ [id: string]: { item: any; qty: number; note?: string } }>({});
+  const [menuNameSelections, setMenuNameSelections] = useState<Record<string, string>>({});
   const [cookingNotes, setCookingNotes] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState("ALL");
@@ -485,10 +487,16 @@ export default function PetpoojaPOSPage() {
   const configuredTables = extractAllTableNumbers(sections);
   const activeOrderTables = Object.keys(tableGroups).filter(t => !t.match(/^(Swiggy|Zomato|Takeaway)/i));
   const allTableNumbers = Array.from(new Set([...configuredTables, ...activeOrderTables])).sort((a, b) => {
-    const numA = parseInt(a, 10);
-    const numB = parseInt(b, 10);
-    if (!isNaN(numA) && !isNaN(numB)) return numA - numB;
-    return a.localeCompare(b);
+    const sectionIndexA = sections.findIndex(section => section.tables?.includes(a));
+    const sectionIndexB = sections.findIndex(section => section.tables?.includes(b));
+    if (sectionIndexA !== sectionIndexB) {
+      if (sectionIndexA < 0) return 1;
+      if (sectionIndexB < 0) return -1;
+      return sectionIndexA - sectionIndexB;
+    }
+    const sectionA = sectionIndexA >= 0 ? sections[sectionIndexA] : getSectionNameForTable(a, sections);
+    const sectionB = sectionIndexB >= 0 ? sections[sectionIndexB] : getSectionNameForTable(b, sections);
+    return compareTableCodes(normalizeTableCodeForSection(a, sectionA), normalizeTableCodeForSection(b, sectionB));
   });
 
   const tablesList = allTableNumbers.map(tNum => {
@@ -555,27 +563,46 @@ export default function PetpoojaPOSPage() {
 
   // Cart operations
   const addToCart = (item: any) => {
+    const sourceName = item.menuBaseName || item.name;
+    const choices = getMenuNameChoices(sourceName);
+    const selectedName = choices.length ? (item.name !== sourceName ? item.name : menuNameSelections[item.id]) : item.name;
+    if (choices.length && !selectedName) {
+      toast.error("Choose the dish option before adding it");
+      return;
+    }
+    const cartKey = choices.length ? `${item.id}::${selectedName}` : String(item.id);
+    const selectedItem = { ...item, name: selectedName, menuBaseName: sourceName, _cartKey: cartKey };
     setCart(prev => ({
       ...prev,
-      [item.id]: {
-        item,
-        qty: (prev[item.id]?.qty || 0) + 1
+      [cartKey]: {
+        item: selectedItem,
+        qty: (prev[cartKey]?.qty || 0) + 1
       }
     }));
   };
 
-  const removeFromCart = (itemId: string) => {
+  const removeFromCart = (itemId: string, preferredName?: string) => {
     setCart(prev => {
-      const existing = prev[itemId];
+      const preferredKey = preferredName
+        ? Object.keys(prev).find(key => (key === itemId || key.startsWith(`${itemId}::`)) && prev[key]?.item?.name === preferredName)
+        : undefined;
+      const matchedKey = preferredKey || (prev[`${itemId}::${menuNameSelections[itemId]}`]
+        ? `${itemId}::${menuNameSelections[itemId]}`
+        : (() => {
+            const keys = Object.keys(prev).filter(key => key === itemId || key.startsWith(`${itemId}::`));
+            return keys[keys.length - 1];
+          })());
+      if (!matchedKey) return prev;
+      const existing = prev[matchedKey];
       if (!existing) return prev;
       if (existing.qty <= 1) {
         const copy = { ...prev };
-        delete copy[itemId];
+        delete copy[matchedKey];
         return copy;
       }
       return {
         ...prev,
-        [itemId]: {
+        [matchedKey]: {
           ...existing,
           qty: existing.qty - 1
         }
@@ -979,7 +1006,7 @@ export default function PetpoojaPOSPage() {
     `).join('');
 
     const netFood = Math.max(0, subTot - discAmt);
-    const acAmt = Math.max(0, Math.round(gTotal - netFood - gst - scAmt));
+    const acAmt = Math.max(0, Math.round(gTotal - netFood - gstAmt - scAmt));
     const cgst = ((netFood + acAmt) * 0.025).toFixed(2);
     const sgst = ((netFood + acAmt) * 0.025).toFixed(2);
     const exactTax = Number(cgst) + Number(sgst);
@@ -988,7 +1015,6 @@ export default function PetpoojaPOSPage() {
     const paidLabel = (payMethod === 'SPLIT' && splitDetails)
       ? `PAID • SPLIT (Cash ₹${splitDetails.cash} + UPI ₹${splitDetails.upi})`
       : payMethod ? `PAID • ${payMethod}` : '';
-    const upiPayAmt = (payMethod === 'SPLIT' && splitDetails) ? splitDetails.upi : gTotal;
 
     const invoiceHtml = `
       <!DOCTYPE html>
@@ -1032,7 +1058,6 @@ export default function PetpoojaPOSPage() {
             .calc-row > :first-child, .total-row > :first-child { min-width: 0; overflow-wrap: anywhere; }
             .total-row { font-size: 14px; font-weight: 900; padding: 3px 0; }
             .footer-text { font-size: 11.5px; font-weight: bold; margin: 6px 0 2px 0; }
-            .qr-box { text-align: center; margin: 8px 0; padding: 6px; border: 1px dashed #999; border-radius: 6px; }
           </style>
         </head>
         <body>
@@ -1078,19 +1103,6 @@ export default function PetpoojaPOSPage() {
           <div class="text-center" style="font-size: 9.5px; color: #666; margin-bottom: 4px;">
             Taxes as applicable
           </div>
-          ${(payMethod !== 'CASH' && upiPayAmt > 0) ? `
-          <div class="qr-box">
-            <div style="font-size: 10px; font-weight: bold; margin-bottom: 4px;">${payMethod === 'SPLIT' ? 'SCAN TO PAY UPI BALANCE' : 'SCAN TO PAY VIA UPI'}</div>
-            <img 
-              id="qrImg"
-              src="${payQrImage(pay, upiPayAmt, `${invoiceNo} ${location}`, 130)}" 
-              width="130" height="130" style="margin: 0 auto; display: block;" alt="UPI QR"
-            />
-            <div style="font-size: 11px; font-weight: bold; margin-top: 4px;">Exact Amount: ₹${upiPayAmt}</div>
-            <div style="font-size: 9px; color: #666;">Google Pay • PhonePe • Paytm • BHIM</div>
-          </div>
-          <div class="divider"></div>
-          ` : ''}
           <div class="text-center">
             <div class="footer-text">Thank you! Please visit again!</div>
             <div style="font-size: 9.5px; color: #666;">powered by Bliss POS (Petpooja Edition)</div>
@@ -1607,7 +1619,7 @@ export default function PetpoojaPOSPage() {
             </div>
 
             {/* 15 TABLE TILES GRID (RESPONSIVE) */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
+            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-1.5 sm:gap-2">
               {filteredTables.map(t => {
                 const isFree = t.status === "FREE";
                 const isOccupied = t.status === "OCCUPIED";
@@ -1624,41 +1636,41 @@ export default function PetpoojaPOSPage() {
                       setDiscountPercent(0);
                       setCustomDiscountAmt(0);
                     }}
-                    className={`relative p-3 sm:p-4 rounded-2xl border-2 text-left flex flex-col justify-between transition-all active:scale-[0.98] shadow-xs min-h-[115px] sm:min-h-[135px] group ${
+                    className={`relative p-2 rounded-xl border-2 text-left flex flex-col justify-between transition-all active:scale-[0.98] shadow-xs min-h-[76px] sm:min-h-[84px] group ${
                       isBilling
-                        ? "bg-amber-50/90 border-amber-400 ring-2 ring-amber-300 shadow-amber-100 animate-pulse"
+                        ? "bg-orange-200 border-orange-500 ring-2 ring-orange-300 shadow-orange-100 animate-pulse"
                         : isOccupied
-                        ? "bg-white border-blue-400 hover:border-blue-500 shadow-xs"
-                        : "bg-white border-emerald-200 hover:border-emerald-400 hover:bg-emerald-50/30"
+                        ? "bg-yellow-300 border-yellow-500 hover:bg-yellow-400/90 shadow-xs"
+                        : "bg-emerald-200 border-emerald-500 hover:bg-emerald-300/80"
                     }`}
                   >
                     {/* Tile Top */}
                     <div className="flex items-start justify-between w-full gap-1">
                       <div>
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-lg sm:text-xl font-black text-gray-900 font-mono">
-                            T-{t.tableNumber.padStart(2, '0')}
+                        <div className="flex items-center gap-1 flex-wrap">
+                          <span className="text-sm sm:text-base font-black text-gray-900 font-mono leading-tight">
+                            {formatPosTableLabel(t.tableNumber, t.sectionName)}
                           </span>
-                          <span className="text-[9px] sm:text-[10px] text-gray-400 font-bold">
+                          <span className="text-[8px] sm:text-[9px] text-gray-700 font-bold">
                             [{t.sectionName}]
                           </span>
                         </div>
                         {isFree && (
-                          <div className="flex items-center gap-1 mt-0.5 sm:mt-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                            <span className="text-[10px] sm:text-[11px] font-bold text-emerald-700">Available</span>
+                          <div className="flex items-center gap-1 mt-0.5">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-700"></span>
+                            <span className="text-[9px] sm:text-[10px] font-bold text-emerald-950">Available</span>
                           </div>
                         )}
                       </div>
 
                       {/* Status Badges */}
                       {isBilling && (
-                        <span className="text-[9px] sm:text-[10px] font-extrabold uppercase bg-amber-500 text-white px-1.5 sm:px-2 py-0.5 rounded-full shadow-xs shrink-0">
+                        <span className="text-[8px] sm:text-[9px] font-extrabold uppercase bg-orange-600 text-white px-1.5 py-0.5 rounded-full shadow-xs shrink-0">
                           Bill
                         </span>
                       )}
                       {isOccupied && (
-                        <span className="text-[9px] sm:text-[10px] font-bold uppercase bg-blue-100 text-blue-800 border border-blue-200 px-1.5 sm:px-2 py-0.5 rounded-full shrink-0">
+                        <span className="text-[8px] sm:text-[9px] font-bold uppercase bg-yellow-500 text-yellow-950 border border-yellow-600 px-1.5 py-0.5 rounded-full shrink-0">
                           Dining
                         </span>
                       )}
@@ -1666,45 +1678,45 @@ export default function PetpoojaPOSPage() {
 
                     {/* Tile Middle / Running Data */}
                     {isOccupied && (
-                      <div className="my-1.5 p-1.5 sm:p-2 bg-blue-50/70 rounded-xl border border-blue-100/80">
+                      <div className="my-1 p-1 bg-yellow-200/80 rounded-lg border border-yellow-500/50">
                         <div className="flex items-baseline justify-between">
-                          <span className="text-[11px] sm:text-xs text-blue-900 font-bold">Running</span>
-                          <span className="text-sm sm:text-base font-black text-blue-950 font-mono">₹{t.total}</span>
+                          <span className="text-[9px] sm:text-[10px] text-yellow-950 font-bold">Running</span>
+                          <span className="text-xs sm:text-sm font-black text-yellow-950 font-mono">₹{t.total}</span>
                         </div>
-                        <div className="flex items-center justify-between text-[9px] sm:text-[10px] text-blue-700 mt-0.5">
+                        <div className="flex items-center justify-between text-[8px] sm:text-[9px] text-yellow-900 mt-0.5">
                           <span>{t.itemCount} Items</span>
                           <span className="flex items-center gap-0.5 font-mono">
-                            <Clock size={9} /> {t.elapsedMinutes}m
+                            <Clock size={8} /> {t.elapsedMinutes}m
                           </span>
                         </div>
                       </div>
                     )}
 
                     {isBilling && (
-                      <div className="my-1.5 p-1.5 sm:p-2 bg-amber-100/70 rounded-xl border border-amber-200">
+                      <div className="my-1 p-1 bg-orange-100/80 rounded-lg border border-orange-400">
                         <div className="flex items-baseline justify-between">
-                          <span className="text-[11px] sm:text-xs text-amber-900 font-bold">Bill Due</span>
-                          <span className="text-sm sm:text-base font-black text-amber-950 font-mono">₹{t.total}</span>
+                          <span className="text-[9px] sm:text-[10px] text-orange-950 font-bold">Bill Due</span>
+                          <span className="text-xs sm:text-sm font-black text-orange-950 font-mono">₹{t.total}</span>
                         </div>
-                        <div className="text-[9px] sm:text-[10px] text-amber-800 mt-0.5">
+                        <div className="text-[8px] sm:text-[9px] text-orange-900 mt-0.5">
                           Requested
                         </div>
                       </div>
                     )}
 
                     {/* Tile Footer Action */}
-                    <div className="pt-1.5 border-t border-gray-100 flex items-center justify-between text-xs text-gray-500">
+                    <div className="pt-1 border-t border-black/10 flex items-center justify-between text-xs text-gray-800">
                       {isFree ? (
                         <>
-                          <span className="text-[10px] sm:text-[11px] font-bold text-emerald-800 flex items-center gap-0.5">
-                            ⚡ Punch Order
+                          <span className="text-[9px] sm:text-[10px] font-bold text-emerald-950 flex items-center gap-0.5">
+                            ⚡ Punch
                           </span>
-                          <ChevronRight size={13} className="text-emerald-600 group-hover:translate-x-1 transition-transform" />
+                          <ChevronRight size={11} className="text-emerald-900 group-hover:translate-x-1 transition-transform" />
                         </>
                       ) : (
                         <>
-                          <span className="text-[10px] sm:text-[11px] font-bold text-gray-700">Manage / Settle</span>
-                          <ChevronRight size={13} className="text-gray-400 group-hover:translate-x-1 transition-transform" />
+                          <span className="text-[9px] sm:text-[10px] font-bold text-gray-900">Settle</span>
+                          <ChevronRight size={11} className="text-gray-700 group-hover:translate-x-1 transition-transform" />
                         </>
                       )}
                     </div>
@@ -1738,7 +1750,7 @@ export default function PetpoojaPOSPage() {
                   <div className="font-mono font-black text-sm text-[#A18D6D] truncate">
                     {selectedTable?.startsWith("Takeaway") || selectedTable?.startsWith("Swiggy") || selectedTable?.startsWith("Zomato") 
                       ? selectedTable 
-                      : `T-${selectedTable?.padStart(2, '0')}`}
+                      : formatPosTableLabel(selectedTable || "", getSectionNameForTable(selectedTable || "", sections))}
                   </div>
                   {activeGroup && (
                     <div className="text-[10px] text-gray-400 font-mono leading-none mt-0.5">
@@ -1861,7 +1873,8 @@ export default function PetpoojaPOSPage() {
                 <div className="flex-1 p-2.5 sm:p-3.5 pb-24 lg:pb-3.5 overflow-y-auto">
                   <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2 sm:gap-2.5">
                     {filteredMenuItems.map(item => {
-                      const inCartQty = cart[item.id]?.qty || 0;
+                      const inCartQty = Object.values(cart).filter(entry => String(entry.item.id) === String(item.id)).reduce((sum, entry) => sum + entry.qty, 0);
+                      const nameChoices = getMenuNameChoices(item.name);
 
                       return (
                         <div
@@ -1889,6 +1902,17 @@ export default function PetpoojaPOSPage() {
                             <div className="font-extrabold text-xs sm:text-sm text-gray-900 leading-tight">
                               {item.name}
                             </div>
+                            {nameChoices.length > 0 && (
+                              <select
+                                value={menuNameSelections[item.id] || ""}
+                                onChange={(event) => setMenuNameSelections(prev => ({ ...prev, [item.id]: event.target.value }))}
+                                className="mt-1.5 w-full rounded-lg border border-[#d8cbb7] bg-white px-2 py-1.5 text-[10px] font-bold text-gray-800"
+                                aria-label={`Choose ${item.name} option`}
+                              >
+                                <option value="">Choose option</option>
+                                {nameChoices.map(choice => <option key={choice} value={choice}>{choice}</option>)}
+                              </select>
+                            )}
                             {(item.short_code || item.short_code_2) && (
                               <span className="inline-flex mt-1 text-[9px] font-mono font-bold text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded">
                                 [{String(item.short_code || item.short_code_2).toUpperCase()}]
@@ -1940,7 +1964,7 @@ export default function PetpoojaPOSPage() {
                     <div className="flex items-center justify-between gap-2 max-w-full">
                       <div className="min-w-0">
                         <span className="text-[11px] text-gray-400 font-bold block truncate">
-                          {cartItemCount > 0 ? `${cartItemCount} New Item${cartItemCount > 1 ? 's' : ''}` : 'Running Orders'} • T-{selectedTable?.padStart(2, '0')}
+                          {cartItemCount > 0 ? `${cartItemCount} New Item${cartItemCount > 1 ? 's' : ''}` : 'Running Orders'} • {formatPosTableLabel(selectedTable || "", getSectionNameForTable(selectedTable || "", sections))}
                         </span>
                         <span className="text-lg font-black font-mono text-[#e8d5b5]">
                           ₹{combinedSubtotal}
@@ -2175,7 +2199,7 @@ export default function PetpoojaPOSPage() {
                     ) : (
                       <div className="space-y-1.5 max-h-44 overflow-y-auto">
                         {cartItems.map(c => (
-                          <div key={c.item.id} className="flex items-center justify-between text-xs py-1 border-b border-gray-50">
+                          <div key={c.item._cartKey || c.item.id} className="flex items-center justify-between text-xs py-1 border-b border-gray-50">
                             <div className="flex-1 pr-2">
                               <div className="font-bold text-gray-900 truncate">{c.item.name}</div>
                               <div className="text-[10px] text-gray-500 font-mono">₹{c.item.price} each</div>
@@ -2184,7 +2208,7 @@ export default function PetpoojaPOSPage() {
                             <div className="flex items-center gap-1.5 shrink-0">
                               <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-0.5">
                                 <button
-                                  onClick={() => removeFromCart(c.item.id)}
+                                  onClick={() => removeFromCart(c.item.id, c.item.name)}
                                   className="w-5 h-5 flex items-center justify-center hover:bg-gray-200 rounded text-gray-700"
                                 >
                                   -

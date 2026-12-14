@@ -3,15 +3,20 @@
 import { useCartStore } from "@/lib/store"
 import { IMenu } from "@/types/menu"
 import Image from "next/image"
-import React from "react"
+import React, { useState } from "react"
+import toast from "react-hot-toast"
+import { getMenuCartKey, getMenuNameChoices } from "@/lib/menuNameChoices"
 
 function MenuItem({ item }: { item: IMenu }) {
   const cartItems = useCartStore((state) => state.items)
   const addItem = useCartStore((state) => state.addItem)
   const incrementItem = useCartStore((state) => state.incrementItem)
   const decrementItem = useCartStore((state) => state.decrementItem)
+  const choices = getMenuNameChoices(item.title)
+  const [selectedName, setSelectedName] = useState("")
+  const displayName = choices.length ? selectedName : item.title
 
-  const checkoutItem = cartItems.find(_i => _i._id === item._id)
+  const checkoutItem = cartItems.find(_i => _i._id === item._id && _i.title === displayName)
   const qty = checkoutItem?.itemCount ?? 0
 
   const discount =
@@ -22,12 +27,18 @@ function MenuItem({ item }: { item: IMenu }) {
       : null
 
   const handleUpdate = (newQty: number) => {
+    if (choices.length && !selectedName) {
+      toast.error("Choose the dish option first")
+      return
+    }
+    const selectedItem = choices.length ? { ...item, title: selectedName } : item
+    const cartKey = getMenuCartKey(selectedItem)
     if (qty === 0 && newQty === 1) {
-      addItem(item)
+      addItem(selectedItem)
     } else if (newQty > qty) {
-      incrementItem(String(item._id))
+      incrementItem(cartKey)
     } else {
-      decrementItem(String(item._id))
+      decrementItem(cartKey)
     }
   }
 
@@ -62,6 +73,20 @@ function MenuItem({ item }: { item: IMenu }) {
             <span className={`w-2 h-2 rounded-full ${item.isVeg === false ? 'bg-red-600' : 'bg-emerald-600'}`} />
           </span>
         </div>
+
+        {choices.length > 0 && (
+          <label className="block">
+            <span className="sr-only">Choose {item.title} option</span>
+            <select
+              value={selectedName}
+              onChange={(event) => setSelectedName(event.target.value)}
+              className="w-full rounded-lg border border-[#d8cbb7] bg-white px-2.5 py-2 text-xs font-semibold text-[#1E1B16] focus:outline-none focus:ring-2 focus:ring-[#A18D6D]"
+            >
+              <option value="">Choose one option</option>
+              {choices.map((choice) => <option key={choice} value={choice}>{choice}</option>)}
+            </select>
+          </label>
+        )}
 
         {item.description ? (
           <p className="text-xs sm:text-sm text-[#6F624E] line-clamp-2 leading-relaxed font-light">

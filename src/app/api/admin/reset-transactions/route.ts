@@ -3,6 +3,9 @@ import { getSupabaseAdmin } from '@/lib/serverSupabase';
 import { isOwnerAuthorized } from '@/lib/ownerAuth';
 
 const CONFIRMATION = 'RESET_TRANSACTIONAL_DATA';
+// Only operational state that is safe to discard after a test-data reset. Keep invoice_counter:
+// its sequence is an accounting identifier and must remain monotonic across resets.
+const TRANSACTIONAL_STATE_KEYS = ['day_close_reports', 'day_close_drafts', 'audit_log', 'kitchen_alerts', 'waiter_calls'];
 
 function errorResponse(error: any, status = 500) {
   return NextResponse.json(
@@ -20,6 +23,18 @@ async function countOrders(sb: any) {
   const { count, error } = await sb.from('orders').select('*', { count: 'exact', head: true });
   if (error) throw error;
   return count || 0;
+}
+
+async function clearTransactionalState(sb: any) {
+  const { data, error: readError } = await sb
+    .from('app_state')
+    .select('key')
+    .in('key', TRANSACTIONAL_STATE_KEYS);
+  if (readError) throw readError;
+
+  const { error } = await sb.from('app_state').delete().in('key', TRANSACTIONAL_STATE_KEYS);
+  if (error) throw error;
+  return Array.isArray(data) ? data.length : 0;
 }
 
 async function removeStoredBills(sb: any) {
@@ -59,19 +74,18 @@ export async function POST(req: Request) {
     const sb = getSupabaseAdmin();
     const ordersBefore = await countOrders(sb);
 
-    const storedBillsBefore = await removeStoredBills(sb);
-
+    const stateKeysBefore = await clearTransactionalState(sb);
     const { error: ordersError } = await sb.from('orders').delete().not('id', 'is', null);
     if (ordersError) throw ordersError;
+    const storedBillsBefore = await removeStoredBills(sb);
 
     return NextResponse.json({
       success: true,
       cleared: {
         orders: ordersBefore,
-        app_state_keys: 0,
+        app_state_keys: stateKeysBefore,
         stored_bills: storedBillsBefore,
       },
-      app_state_table_missing: true,
       preserved: [
         'menu',
         'hotel_settings',
@@ -79,6 +93,11 @@ export async function POST(req: Request) {
         'inventory_recipes',
         'inventory_vendors',
         'printing_setup',
+        'invoice_counter (sequence continuity)',
+        'billing_settings',
+        'payment_settings',
+        'attendo',
+        'inventory_store',
       ],
     });
   } catch (error: any) {

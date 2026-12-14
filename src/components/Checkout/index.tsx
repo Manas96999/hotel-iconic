@@ -5,6 +5,7 @@ import CheckOutItem from "./CheckOutItem"
 import toast from "react-hot-toast"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useCartStore } from "@/lib/store"
+import { getMenuCartKey } from "@/lib/menuNameChoices"
 import { v4 as uuidv4 } from "uuid"
 
 function CheckoutPage({ merchantId, isPosMode = false }: { merchantId: string, isPosMode?: boolean }) {
@@ -24,6 +25,7 @@ function CheckoutPage({ merchantId, isPosMode = false }: { merchantId: string, i
 
     const items = checkout.map(c => ({
         id: c._id,
+        name: c.title,
         qty: c.itemCount,
     }))
     
@@ -161,7 +163,7 @@ function CheckoutPage({ merchantId, isPosMode = false }: { merchantId: string, i
       {/* Items */}
       <div className="flex flex-col gap-3">
         {checkout.map((item) => (
-          <CheckOutItem key={String(item._id)} item={item} />
+          <CheckOutItem key={getMenuCartKey(item)} item={item} />
         ))}
       </div>
       

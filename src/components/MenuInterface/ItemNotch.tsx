@@ -6,6 +6,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar"
 import { Badge } from "../ui/badge"
 import { useCartStore } from "@/lib/store"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { getMenuCartKey } from "@/lib/menuNameChoices"
 
 function ItemNotch({ merchantId, isPosMode }: { merchantId?: string, isPosMode?: boolean }) {
   const router = useRouter()
@@ -53,7 +54,7 @@ function ItemNotch({ merchantId, isPosMode }: { merchantId?: string, isPosMode?:
           <div className="flex -space-x-3">
             {visibleItems.map((item) => (
               <Avatar
-                key={item._id}
+                key={getMenuCartKey(item)}
                 className="h-10 w-10 border-2 border-white"
               >
                 <AvatarImage src={item.image} />

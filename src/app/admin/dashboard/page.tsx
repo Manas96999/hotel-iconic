@@ -38,13 +38,17 @@ export default function Dashboard() {
     try { const bj = await (await fetch('/api/billing-settings', { cache: 'no-store' })).json(); dayStartHour = bj?.settings?.dayStartHour ?? 5; } catch {}
     const todayStart = currentBusinessDayStart(dayStartHour);
 
-    const ordersRes = await fetch(`/api/orders?status=completed,billing&limit=5000&from=${encodeURIComponent(sevenDaysAgo.toISOString())}`, { cache: 'no-store' });
+    const [ordersRes, paidRes] = await Promise.all([
+      fetch(`/api/orders?status=completed,billing&limit=5000&from=${encodeURIComponent(sevenDaysAgo.toISOString())}`, { cache: 'no-store' }),
+      fetch('/api/orders?status=paid&limit=5000', { cache: 'no-store' }),
+    ]);
     const ordersJson = ordersRes.ok ? await ordersRes.json() : null;
-    const rawOrders: any[] | null = ordersJson?.success ? ordersJson.orders : null;
+    const paidJson = paidRes.ok ? await paidRes.json() : null;
+    const rawOrders: any[] | null = ordersJson?.success ? [...ordersJson.orders, ...(paidJson?.success ? paidJson.orders : [])] : null;
 
     if (rawOrders) {
       // Consolidate individual KOTs of same table session into single Bills
-      const consolidatedBills = consolidateOrders(rawOrders);
+      const consolidatedBills = consolidateOrders(rawOrders).filter(b => new Date(b.settled_at || b.created_at) >= sevenDaysAgo);
 
       // 1. Calculate Today's Stats based on payment/order time
       const todaysBills = consolidatedBills.filter(b => {
@@ -205,6 +209,8 @@ export default function Dashboard() {
               value={stats.topItem} 
               subtext="Most Ordered"
               color="bg-orange-500" 
+              wrapTitle
+              wrapValue
             />
           </div>
 
@@ -303,22 +309,26 @@ function StatCard({
   title, 
   value, 
   subtext,
-  color 
+  color,
+  wrapTitle = false,
+  wrapValue = false,
 }: { 
   icon: React.ReactNode; 
   title: string; 
   value: string; 
   subtext?: string;
-  color: string; 
+  color: string;
+  wrapTitle?: boolean;
+  wrapValue?: boolean;
 }) {
   return (
-    <div className="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 flex items-center gap-3.5">
+    <div className={`bg-white p-5 rounded-2xl shadow-sm border border-gray-100 flex gap-3.5 ${wrapValue ? 'items-start min-h-32' : 'items-center'}`}>
       <div className={`p-3.5 rounded-xl text-white shrink-0 ${color}`}>
         {icon}
       </div>
       <div className="min-w-0">
-        <p className="text-gray-500 text-xs font-bold uppercase tracking-wider truncate">{title}</p>
-        <p className="text-xl sm:text-2xl font-black text-gray-900 truncate">{value}</p>
+        <p className={`text-gray-500 text-xs font-bold uppercase tracking-wider ${wrapTitle ? 'whitespace-normal leading-tight' : 'truncate'}`}>{title}</p>
+        <p title={value} className={`font-black text-gray-900 ${wrapValue ? 'text-base sm:text-lg whitespace-normal break-words leading-snug' : 'text-xl sm:text-2xl truncate'}`}>{value}</p>
         {subtext && <p className="text-[11px] text-gray-400 font-medium truncate mt-0.5">{subtext}</p>}
       </div>
     </div>

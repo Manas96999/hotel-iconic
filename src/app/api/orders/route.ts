@@ -1,11 +1,12 @@
 import { NextResponse, after } from 'next/server';
 import { randomInt } from 'crypto';
 import { isStaffAuthorized } from '@/lib/staffAuth';
-import { isOwnerAuthorized } from '@/lib/ownerAuth';
+import { isOwnerAuthorized, isPosAuthorized } from '@/lib/ownerAuth';
 import { verifyTableToken, billSig } from '@/lib/security';
 import { depleteStockForOrderItems, mutateInventory } from '@/lib/inventoryStore';
 import { broadcastPing } from '@/lib/live';
 import { mergeMenu } from '@/lib/menuSource';
+import { isValidMenuNameChoice } from '@/lib/menuNameChoices';
 import { withTimeout } from '@/lib/supabaseBreaker';
 import { getSupabaseAdmin } from '@/lib/serverSupabase';
 import { getClientIp } from '@/lib/env';
@@ -44,7 +45,7 @@ async function getMenuItems(): Promise<any[]> {
 
 export async function POST(req: Request) {
   try {
-    const isStaff = (await isStaffAuthorized(req)) || (await isOwnerAuthorized(req));
+    const isStaff = (await isStaffAuthorized(req)) || (await isOwnerAuthorized(req)) || (await isPosAuthorized(req));
     const idempotencyKey = (req.headers.get('idempotency-key') || '').slice(0, 100) || null;
 
     // 1. IP Rate Limiting (skipped for authenticated staff)
@@ -120,9 +121,13 @@ export async function POST(req: Request) {
       }
       if (menuDbItem) {
         totalAmount += Number(menuDbItem.price) * qty;
+        const requestedName = sanitizeText(item.name);
+        const orderName = requestedName && isValidMenuNameChoice(menuDbItem.name, requestedName)
+          ? requestedName
+          : menuDbItem.name;
         validatedItems.push({
           id: String(item.id),
-          name: menuDbItem.name,
+          name: orderName,
           qty,
           image: menuDbItem.image_url,
           price: Number(menuDbItem.price),
@@ -257,7 +262,7 @@ const STAFF_MAX_LIMIT = 5000;
 
 export async function GET(req: Request) {
   try {
-    const isStaff = (await isStaffAuthorized(req)) || (await isOwnerAuthorized(req));
+    const isStaff = (await isStaffAuthorized(req)) || (await isOwnerAuthorized(req)) || (await isPosAuthorized(req));
     const url = new URL(req.url);
     const table = url.searchParams.get('table');
     const token = url.searchParams.get('token');

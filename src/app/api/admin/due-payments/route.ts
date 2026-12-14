@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/serverSupabase';
 import { isStaffAuthorized } from '@/lib/staffAuth';
-import { isOwnerAuthorized } from '@/lib/ownerAuth';
+import { isOwnerAuthorized, isPosAuthorized } from '@/lib/ownerAuth';
 import { loadBilling } from '@/lib/billingServer';
 import { acAmount } from '@/lib/billing';
 
@@ -19,6 +19,7 @@ type DueMeta = {
   ac_charge?: number;
   due_id?: string;
   payments?: Array<{ amount: number; method: string; created_at: string }>;
+  paid_on?: string;
   table: string;
   created_at: string;
 };
@@ -48,7 +49,7 @@ function dueMetaFrom(items: any[]): DueMeta | null {
   const meta = items.find(i => i?.id === 'DUE_PAYMENT');
   if (!meta) return null;
   const amount = Number(meta.amount);
-  if (!Number.isFinite(amount) || amount <= 0) return null;
+  if (!Number.isFinite(amount) || amount < 0) return null;
   return {
     id: 'DUE_PAYMENT',
     due_id: String(meta.due_id || ''),
@@ -63,6 +64,7 @@ function dueMetaFrom(items: any[]): DueMeta | null {
     service_charge: Number(meta.service_charge || 0),
     ac_charge: Number(meta.ac_charge || 0),
     payments: Array.isArray(meta.payments) ? meta.payments : [],
+    paid_on: String(meta.paid_on || ''),
     table: String(meta.table || '').trim(),
     created_at: String(meta.created_at || ''),
   };
@@ -76,20 +78,21 @@ export async function GET(req: Request) {
 
     const sb = getSupabaseAdmin();
     const { data, error } = await sb.from('orders')
-      .select('id, table_number, items, total_amount, created_at')
-      .eq('status', 'due')
+      .select('id, table_number, items, total_amount, created_at, status')
+      .in('status', ['due', 'paid'])
       .order('created_at', { ascending: false });
     if (error) throw error;
+    const dueRows = (data || []).filter((row: any) => dueMetaFrom(parseItems(row.items)));
 
     const dueIdByTable = new Map<string, string>();
-    for (const row of data || []) {
+    for (const row of dueRows) {
       const meta = dueMetaFrom(parseItems(row.items));
       const table = meta?.table || String(row.table_number || '');
       if (meta?.due_id && table) dueIdByTable.set(table, meta.due_id);
     }
 
     const grouped = new Map<string, any>();
-    for (const row of data || []) {
+    for (const row of dueRows) {
       const items = parseItems(row.items);
       const meta = dueMetaFrom(items);
       const table = meta?.table || String(row.table_number || '');
@@ -103,21 +106,26 @@ export async function GET(req: Request) {
           id: key,
           name: meta?.name || '',
           phone: meta?.phone || '',
-          amount: meta?.amount || Number(row.total_amount || 0),
+          amount: meta?.amount ?? Number(row.total_amount || 0),
           total_amount: meta?.total_amount || meta?.amount || Number(row.total_amount || 0),
           paid_amount: meta?.paid_amount || 0,
           payments: meta?.payments || [],
           table,
           created_at: meta?.created_at || row.created_at,
+          paid_on: meta?.paid_on || meta?.payments?.at(-1)?.created_at || null,
+          status: row.status,
+          cleared: Number(meta?.amount ?? 0) <= 0 || row.status === 'paid',
           order_ids: ids,
         });
       } else {
         current.order_ids = ids;
-        if (!current.amount && meta?.amount) current.amount = meta.amount;
+        current.cleared = current.cleared && (Number(meta?.amount ?? 0) <= 0 || row.status === 'paid');
+        if (!current.paid_on && meta?.paid_on) current.paid_on = meta.paid_on;
       }
     }
 
-    return NextResponse.json({ success: true, dues: Array.from(grouped.values()) });
+    const all = Array.from(grouped.values());
+    return NextResponse.json({ success: true, dues: all.filter(due => !due.cleared), cleared: all.filter(due => due.cleared) });
   } catch (error: any) {
     console.error('Due payments GET failed:', error);
     return errorResponse(error);
@@ -126,7 +134,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
-    const authorized = (await isStaffAuthorized(req)) || (await isOwnerAuthorized(req));
+    const authorized = (await isStaffAuthorized(req)) || (await isOwnerAuthorized(req)) || (await isPosAuthorized(req));
     if (!authorized) return errorResponse(new Error('Staff authorization required'), 403);
 
     const body = await req.json().catch(() => ({}));
@@ -141,25 +149,50 @@ export async function POST(req: Request) {
         ? body.order_ids.map((id: any) => Number(id)).filter((id: number) => Number.isFinite(id) && id > 0)
         : [];
       if (ids.length === 0) return errorResponse(new Error('Valid due order IDs required'), 400);
-      const { data: rows, error: loadError } = await sb.from('orders').select('id, items').in('id', ids);
+      const paymentMethod = String(body.payment_method || '').toUpperCase();
+      if (!['CASH', 'UPI'].includes(paymentMethod)) return errorResponse(new Error('Choose whether the due was paid by Cash or UPI'), 400);
+      const { data: rows, error: loadError } = await sb.from('orders').select('id, items, status').in('id', ids);
       if (loadError) throw loadError;
       const rowsWithDue = (rows || []).filter((row: any) => dueMetaFrom(parseItems(row.items)));
-      if (rowsWithDue.length === 0) return errorResponse(new Error('Due order metadata was not found'), 404);
+      if (rowsWithDue.length !== ids.length || rowsWithDue.some((row: any) => row.status !== 'due')) {
+        return errorResponse(new Error('These due orders are no longer open. Refresh the list and try again.'), 409);
+      }
+      const firstMeta = dueMetaFrom(parseItems(rowsWithDue[0].items));
+      if (!firstMeta || firstMeta.amount <= 0) return errorResponse(new Error('This due is already cleared'), 409);
+      const remaining = firstMeta.amount;
+      const paidOn = new Date().toISOString();
+      const payments = [...(firstMeta.payments || []), { amount: remaining, method: paymentMethod, created_at: paidOn }];
+      const paidAmount = payments.reduce((sum, payment) => sum + Math.max(0, Number(payment.amount) || 0), 0);
+      const cashPaid = payments.filter(payment => payment.method === 'CASH').reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+      const upiPaid = payments.filter(payment => payment.method === 'UPI').reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+      const resolvedMethod = cashPaid > 0 && upiPaid > 0 ? 'SPLIT' : upiPaid > 0 ? 'UPI' : 'CASH';
+      const settlementInfo = {
+        id: 'SETTLEMENT_INFO',
+        bill_session_id: `DUE_${firstMeta.due_id || ids.join('_')}`,
+        settled_at: paidOn,
+        payment_method: resolvedMethod,
+        subtotal: Number(firstMeta.subtotal || 0),
+        discount: Number(firstMeta.discount || 0),
+        gst: Number(firstMeta.gst || 0),
+        service_charge: Number(firstMeta.service_charge || 0),
+        ac_charge: Number(firstMeta.ac_charge || 0),
+        grand_total: Number(firstMeta.total_amount || paidAmount),
+        ...(resolvedMethod === 'SPLIT' ? { split_cash: cashPaid, split_upi: upiPaid } : {}),
+      };
       for (const dueRow of rowsWithDue) {
         const items = parseItems(dueRow.items);
         const meta = dueMetaFrom(items);
         if (!meta) continue;
-        const remaining = meta.amount;
-        const updated = { ...meta, amount: 0, paid_amount: Number(meta.paid_amount || 0) + remaining,
-          payments: [...(meta.payments || []), ...(remaining > 0 ? [{ amount: remaining, method: 'RECORDED_PAID', created_at: new Date().toISOString() }] : [])] };
-        const index = items.findIndex(i => i?.id === 'DUE_PAYMENT');
-        if (index >= 0) items[index] = updated;
-        const { error: metaError } = await sb.from('orders').update({ items: JSON.stringify(items) }).eq('id', dueRow.id);
+        const updated = { ...meta, amount: 0, paid_amount: paidAmount, payments, paid_on: paidOn };
+        const dueIndex = items.findIndex(i => i?.id === 'DUE_PAYMENT');
+        if (dueIndex >= 0) items[dueIndex] = updated;
+        const settlementIndex = items.findIndex(i => i?.id === 'SETTLEMENT_INFO');
+        if (settlementIndex >= 0) items[settlementIndex] = settlementInfo;
+        else items.push(settlementInfo);
+        const { error: metaError } = await sb.from('orders').update({ status: 'paid', items: JSON.stringify(items) }).eq('id', dueRow.id);
         if (metaError) throw metaError;
       }
-      const { error } = await sb.from('orders').update({ status: 'paid' }).in('id', ids);
-      if (error) throw error;
-      return NextResponse.json({ success: true });
+      return NextResponse.json({ success: true, paid_amount: remaining, payment_method: paymentMethod, paid_on: paidOn });
     }
 
     const name = String(body.name || '').trim();

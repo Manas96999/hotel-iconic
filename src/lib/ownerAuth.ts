@@ -290,6 +290,17 @@ export async function createOwnerToken(email: string, maxAgeSeconds: number = 12
   return `wbo4.${exp}.${sig}`;
 }
 
+// POS uses the same owner credentials but a separate token so signing in at the
+// counter does not create an Admin or general staff session.
+export async function createPosToken(email: string, maxAgeSeconds: number = 12 * 60 * 60): Promise<string> {
+  const normalizedEmail = email.toLowerCase().trim();
+  const exp = Math.floor(Date.now() / 1000) + maxAgeSeconds;
+  const secret = await ownerSecretFor(normalizedEmail);
+  if (!secret) throw new Error('POS credentials could not be resolved');
+  const sig = await computeHmacSha256(`wb_pos_v1:${normalizedEmail}:${exp}:${secret}`, getTableSecret());
+  return `wbp1.${exp}.${sig}`;
+}
+
 async function verifyOwnerToken(token: string, email: string): Promise<boolean> {
   const parts = token.split('.');
   if (parts.length !== 3 || parts[0] !== 'wbo4') return false;
@@ -299,6 +310,43 @@ async function verifyOwnerToken(token: string, email: string): Promise<boolean> 
   if (!secret) return false;
   const expected = await computeHmacSha256(`wb_owner_v4:${email}:${exp}:${secret}`, getTableSecret());
   return timingSafeEqualStr(parts[2], expected);
+}
+
+async function verifyPosToken(token: string, email: string): Promise<boolean> {
+  const parts = token.split('.');
+  if (parts.length !== 3 || parts[0] !== 'wbp1') return false;
+  const exp = parseInt(parts[1], 10);
+  if (!Number.isFinite(exp) || exp < Math.floor(Date.now() / 1000)) return false;
+  const secret = await ownerSecretFor(email);
+  if (!secret) return false;
+  const expected = await computeHmacSha256(`wb_pos_v1:${email}:${exp}:${secret}`, getTableSecret());
+  return timingSafeEqualStr(parts[2], expected);
+}
+
+export async function isPosAuthorized(req: Request | any): Promise<boolean> {
+  try {
+    let cookieVal = '';
+    if (typeof req.cookies?.get === 'function') {
+      cookieVal = req.cookies.get('pos_session')?.value || '';
+    } else {
+      const cookieHeader = typeof req.headers?.get === 'function'
+        ? req.headers.get('cookie') || ''
+        : String(req.headers?.cookie || '');
+      const match = cookieHeader.match(/(?:^|;\s*)pos_session=([^;]+)/);
+      if (match) cookieVal = match[1];
+    }
+    if (!cookieVal) return false;
+
+    const dynamicCreds = await fetchDynamicOwnerCredentials();
+    if (dynamicCreds?.email && await verifyPosToken(cookieVal, dynamicCreds.email)) return true;
+    const { allowedEmails } = getExpectedOwnerCredentials();
+    for (const email of allowedEmails) {
+      if (await verifyPosToken(cookieVal, email)) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
 }
 
 export async function isOwnerAuthorized(req: Request | any): Promise<boolean> {

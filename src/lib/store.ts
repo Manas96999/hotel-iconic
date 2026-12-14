@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { IMenu } from '@/types/menu';
+import { getMenuCartKey } from '@/lib/menuNameChoices';
 
 export interface CartItem extends IMenu {
   itemCount: number;
@@ -21,11 +22,11 @@ export const useCartStore = create<CartState>()(
       items: [],
       
       addItem: (menuItem) => set((state) => {
-        const existing = state.items.find(i => i._id === menuItem._id);
+        const existing = state.items.find(i => i._id === menuItem._id && i.title === menuItem.title);
         if (existing) {
           return {
             items: state.items.map(i => 
-              i._id === menuItem._id ? { ...i, itemCount: i.itemCount + 1 } : i
+              i._id === menuItem._id && i.title === menuItem.title ? { ...i, itemCount: i.itemCount + 1 } : i
             )
           };
         }
@@ -33,25 +34,25 @@ export const useCartStore = create<CartState>()(
       }),
 
       removeItem: (id) => set((state) => ({
-        items: state.items.filter(i => String(i._id) !== id)
+        items: state.items.filter(i => getMenuCartKey(i) !== id && String(i._id) !== id)
       })),
 
       incrementItem: (id) => set((state) => ({
         items: state.items.map(i => 
-          String(i._id) === id ? { ...i, itemCount: i.itemCount + 1 } : i
+          getMenuCartKey(i) === id || String(i._id) === id ? { ...i, itemCount: i.itemCount + 1 } : i
         )
       })),
 
       decrementItem: (id) => set((state) => {
-        const existing = state.items.find(i => String(i._id) === id);
+        const existing = state.items.find(i => getMenuCartKey(i) === id || String(i._id) === id);
         if (existing && existing.itemCount > 1) {
           return {
             items: state.items.map(i => 
-              String(i._id) === id ? { ...i, itemCount: i.itemCount - 1 } : i
+              getMenuCartKey(i) === id || String(i._id) === id ? { ...i, itemCount: i.itemCount - 1 } : i
             )
           };
         }
-        return { items: state.items.filter(i => String(i._id) !== id) };
+        return { items: state.items.filter(i => getMenuCartKey(i) !== id && String(i._id) !== id) };
       }),
 
       clearCart: () => set({ items: [] }),

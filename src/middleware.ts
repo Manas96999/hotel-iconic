@@ -2,7 +2,7 @@ import { BRAND } from '@/lib/brand';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { isStaffAuthorized, getStaffSessionToken, STAFF_SESSION_SECONDS, hasCashierSession, getCashierSessionToken } from '@/lib/staffAuth';
-import { isOwnerAuthorized } from '@/lib/ownerAuth';
+import { isOwnerAuthorized, isPosAuthorized } from '@/lib/ownerAuth';
 
 export async function middleware(req: NextRequest) {
   const url = req.nextUrl.pathname;
@@ -27,11 +27,15 @@ export async function middleware(req: NextRequest) {
 
   const isStaff = await isStaffAuthorized(req);
   const isOwner = await isOwnerAuthorized(req);
+  const isPos = await isPosAuthorized(req);
   const isAuthorized = isStaff || isOwner;
 
   // 1. Strict protection for Admin API endpoints
   if (url.startsWith('/api/admin')) {
-    if (!isAuthorized) {
+    const posTableRead = url === '/api/admin/tables' && req.method === 'GET' && isPos;
+    const posCaptainRead = url === '/api/admin/captains' && req.method === 'GET' && isPos;
+    const posDueCreate = url === '/api/admin/due-payments' && req.method === 'POST' && isPos;
+    if (!isAuthorized && !posTableRead && !posCaptainRead && !posDueCreate) {
       return applySecurityHeaders(
         NextResponse.json(
           { error: `Unauthorized: ${BRAND.name} administrative credentials required.` },
@@ -74,6 +78,16 @@ export async function middleware(req: NextRequest) {
     url.startsWith('/staff');
 
   if (isStaffPath) {
+    if (url === '/pos/login' || url === '/pos/login/') {
+      return applySecurityHeaders(NextResponse.next());
+    }
+
+    if (url.startsWith('/pos')) {
+      if (isAuthorized || isPos) return applySecurityHeaders(NextResponse.next());
+      const loginUrl = new URL('/pos/login', req.url);
+      return applySecurityHeaders(NextResponse.redirect(loginUrl));
+    }
+
     if (isAuthorized) {
       const response = NextResponse.next();
       const staffToken = await getStaffSessionToken();

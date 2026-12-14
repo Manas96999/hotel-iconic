@@ -9,7 +9,7 @@ import {
   AlertCircle, LayoutGrid, ArrowRight, ShieldCheck, CheckCircle2 
 } from "lucide-react";
 import toast from "react-hot-toast";
-import { TableSection, DEFAULT_TABLE_SECTIONS, extractAllTableNumbers } from "@/lib/tableConfig";
+import { TableSection, DEFAULT_TABLE_SECTIONS, compareTableCodes, extractAllTableNumbers, getNextTableNumber, getTableCodePrefix, normalizeTableCodeForSection } from "@/lib/tableConfig";
 
 export default function TablesAndFloorsPage() {
   const [activeTab, setActiveTab] = useState<"floors" | "print">("floors");
@@ -133,24 +133,22 @@ export default function TablesAndFloorsPage() {
 
   // Add single table to section
   const handleAddSingleTable = (secId: string) => {
-    const val = (tableInputs[secId]?.single || "").trim();
+    const section = sections.find(s => s.id === secId);
+    if (!section) return;
+    const val = normalizeTableCodeForSection(tableInputs[secId]?.single || "", section);
     if (!val) return;
 
-    // Check if table already exists in ANY section
-    const all = extractAllTableNumbers(sections);
-    if (all.includes(val)) {
+    const alreadyExists = sections.some(s => s.tables.some(table =>
+      normalizeTableCodeForSection(table, s) === val
+    ));
+    if (alreadyExists) {
       toast.error(`Table "${val}" already exists! Table numbers must be unique.`);
       return;
     }
 
     setSections(sections.map(s => {
       if (s.id === secId) {
-        const next = [...s.tables, val].sort((a, b) => {
-          const nA = parseInt(a, 10);
-          const nB = parseInt(b, 10);
-          if (!isNaN(nA) && !isNaN(nB)) return nA - nB;
-          return a.localeCompare(b);
-        });
+        const next = [...s.tables, val].sort(compareTableCodes);
         return { ...s, tables: next };
       }
       return s;
@@ -165,7 +163,9 @@ export default function TablesAndFloorsPage() {
 
   // Add table range to section (e.g. 16 to 25)
   const handleAddRangeTables = (secId: string) => {
-    const fromStr = (tableInputs[secId]?.rangeFrom || "").trim();
+    const section = sections.find(s => s.id === secId);
+    if (!section) return;
+    const fromStr = (tableInputs[secId]?.rangeFrom || String(getNextTableNumber(section))).trim();
     const toStr = (tableInputs[secId]?.rangeTo || "").trim();
 
     const from = parseInt(fromStr, 10);
@@ -181,12 +181,13 @@ export default function TablesAndFloorsPage() {
       return;
     }
 
-    const all = new Set(extractAllTableNumbers(sections));
+    const all = new Set(sections.flatMap(s => s.tables.map(table => normalizeTableCodeForSection(table, s))));
+    const prefix = getTableCodePrefix(section);
     const toAdd: string[] = [];
     const duplicates: string[] = [];
 
     for (let i = from; i <= to; i++) {
-      const numStr = String(i);
+      const numStr = prefix ? `${prefix}${i}` : String(i);
       if (all.has(numStr)) {
         duplicates.push(numStr);
       } else {
@@ -202,12 +203,7 @@ export default function TablesAndFloorsPage() {
 
     setSections(sections.map(s => {
       if (s.id === secId) {
-        const next = [...s.tables, ...toAdd].sort((a, b) => {
-          const nA = parseInt(a, 10);
-          const nB = parseInt(b, 10);
-          if (!isNaN(nA) && !isNaN(nB)) return nA - nB;
-          return a.localeCompare(b);
-        });
+        const next = [...s.tables, ...toAdd].sort(compareTableCodes);
         return { ...s, tables: next };
       }
       return s;
@@ -450,13 +446,16 @@ export default function TablesAndFloorsPage() {
                       </div>
                     ) : (
                       <div className="flex flex-wrap gap-2">
-                        {sec.tables.map(tNum => (
+                        {sec.tables.slice().sort((a, b) => compareTableCodes(
+                          normalizeTableCodeForSection(a, sec),
+                          normalizeTableCodeForSection(b, sec)
+                        )).map(tNum => (
                           <div
                             key={tNum}
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FAF7F2] hover:bg-[#F3EDE3] border border-[#e8dfd3] rounded-xl text-xs font-bold text-[#1E1B16] group transition"
                           >
                             <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                            <span>Table {tNum}</span>
+                            <span>Table {normalizeTableCodeForSection(tNum, sec)}</span>
                             <button
                               onClick={() => handleRemoveTable(sec.id, tNum)}
                               className="text-gray-400 hover:text-red-600 ml-1 rounded-full p-0.5 hover:bg-white transition"
@@ -480,7 +479,7 @@ export default function TablesAndFloorsPage() {
                       <div className="flex items-center gap-2">
                         <input
                           type="text"
-                          placeholder="e.g. 16 or T-16"
+                          placeholder={`e.g. ${getTableCodePrefix(sec) || ""}16 or T-${getTableCodePrefix(sec) || "16"}`}
                           value={secInput.single}
                           onChange={(e) => setTableInputs({
                             ...tableInputs,
@@ -508,10 +507,11 @@ export default function TablesAndFloorsPage() {
                       <span className="block text-xs font-bold text-[#1E1B16]">
                         ⚡ Add Multiple Range (Quick)
                       </span>
+                      <p className="text-[10px] text-gray-500">Blank start begins after the last {sec.name} table: {getTableCodePrefix(sec) || ""}{getNextTableNumber(sec)}.</p>
                       <div className="flex items-center gap-2">
                         <input
                           type="number"
-                          placeholder="From (16)"
+                          placeholder={`From (${getTableCodePrefix(sec) || ""}${getNextTableNumber(sec)})`}
                           value={secInput.rangeFrom}
                           onChange={(e) => setTableInputs({
                             ...tableInputs,

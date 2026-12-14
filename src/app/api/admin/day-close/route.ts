@@ -10,6 +10,57 @@ import { consolidateOrders, ConsolidatedBill } from '@/lib/orderConsolidation';
 
 
 const REPORTS_KEY = 'day_close_reports';
+const DRAFTS_KEY = 'day_close_drafts';
+const DRAFT_ORDER_CATEGORIES = ['success', 'cancelled', 'complimentary', 'sales_return', 'online', 'advance_invoice', 'advance_memo'];
+
+const safeAmount = (value: unknown) => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
+};
+
+function cleanDraft(body: any, date: string) {
+  const rawSummary = body.order_summary && typeof body.order_summary === 'object' ? body.order_summary : {};
+  const order_summary = Object.fromEntries(DRAFT_ORDER_CATEGORIES.map(key => [key, {
+    amount: safeAmount(rawSummary[key]?.amount),
+    count: Math.floor(safeAmount(rawSummary[key]?.count)),
+  }]));
+  const rawDenominations = body.denominations && typeof body.denominations === 'object' ? body.denominations : {};
+  const denominations = Object.fromEntries(['500', '200', '100', '50', '20', '10', 'coins'].map(key => [key,
+    Math.floor(safeAmount(rawDenominations[key])),
+  ]));
+
+  return {
+    id: `DRAFT-${date.replace(/-/g, '')}`,
+    date,
+    updated_at: new Date().toISOString(),
+    manual_entry: body.manual_entry === true,
+    previous_day_balance: safeAmount(body.previous_day_balance ?? body.opening_float),
+    cash_expense: safeAmount(body.cash_expense ?? body.cash_drops),
+    cash_withdrawal: safeAmount(body.cash_withdrawal),
+    cash_top_up: safeAmount(body.cash_top_up),
+    cash_sales_return: safeAmount(body.cash_sales_return),
+    system_cash: safeAmount(body.system_cash),
+    system_upi: safeAmount(body.system_upi),
+    system_other: safeAmount(body.system_other),
+    gross_sales: safeAmount(body.gross_sales),
+    net_sales: safeAmount(body.net_sales),
+    total_tax: safeAmount(body.total_tax),
+    service_charge: safeAmount(body.service_charge),
+    total_bills: Math.floor(safeAmount(body.total_bills)),
+    final_card_total: safeAmount(body.final_card_total),
+    physical_cash: safeAmount(body.physical_cash),
+    denominations,
+    cash_count_mode: body.cash_count_mode === 'manual' ? 'manual' : 'denominations',
+    notes: String(body.notes || '').trim().slice(0, 2000),
+    order_summary,
+    payment_details: {
+      cash: safeAmount(body.system_cash),
+      upi: safeAmount(body.system_upi),
+      card: safeAmount(body.final_card_total),
+      other: safeAmount(body.system_other),
+    },
+  };
+}
 
 async function loadReports(): Promise<DayCloseReport[]> {
   const sb = getSupabaseAdmin();
@@ -167,13 +218,22 @@ export async function GET(req: Request) {
     let rawOrders: any[] = [];
     let ordersError: any = null;
     try {
-      rawOrders = await fetchAllRows(() => getSupabaseAdmin()
-        .from('orders')
-        .select('*')
-        .gte('created_at', fetchStart.toISOString())
-        .lte('created_at', endObj.toISOString())
-        .order('created_at', { ascending: false })
-        .order('id', { ascending: false }));
+      const sb = getSupabaseAdmin();
+      const [windowOrders, paidOrders] = await Promise.all([
+        fetchAllRows(() => sb.from('orders')
+          .select('*')
+          .gte('created_at', fetchStart.toISOString())
+          .lte('created_at', endObj.toISOString())
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })),
+        fetchAllRows(() => sb.from('orders')
+          .select('*')
+          .eq('status', 'paid')
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })),
+      ]);
+      const orderIds = new Set(windowOrders.map((order: any) => String(order.id)));
+      rawOrders = [...windowOrders, ...paidOrders.filter((order: any) => !orderIds.has(String(order.id)))];
     } catch (e) { ordersError = e; }
 
     // Anything still open (unpaid tables, forgotten tickets) is NOT in these sales: warn so money isn't missed
@@ -190,7 +250,7 @@ export async function GET(req: Request) {
       return NextResponse.json({ success: false, message: 'Could not load orders from the database. Try again.' }, { status: 503 });
     }
     const combinedRawOrders = [...(rawOrders || [])];
-    const completedRows = combinedRawOrders.filter(o => o.status === 'completed');
+    const completedRows = combinedRawOrders.filter(o => o.status === 'completed' || o.status === 'paid');
     const isInBusinessWindow = (row: any) => {
       const createdAt = new Date(row.created_at).getTime();
       return Number.isFinite(createdAt) && createdAt >= startObj.getTime() && createdAt <= endObj.getTime();
@@ -318,6 +378,15 @@ export async function GET(req: Request) {
       .filter(r => r.date < dateParam)
       .sort((a, b) => b.date.localeCompare(a.date))[0] || null;
 
+    let draft: any = null;
+    try {
+      const draftState = await readState<{ drafts: Record<string, any> }>(DRAFTS_KEY);
+      draft = draftState?.value?.drafts?.[dateParam] || null;
+    } catch (error: any) {
+      const message = String(error?.message || '');
+      if (!message.includes('public.app_state') && !message.includes('app_state') && !message.includes('schema cache')) throw error;
+    }
+
     return NextResponse.json({
       success: true,
       date: dateParam,
@@ -343,6 +412,7 @@ export async function GET(req: Request) {
         defaultFloat: 0
       },
       closedReport,
+      draft,
       previousReport,
       allReports
     });
@@ -359,6 +429,19 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json();
+    if (body?.action === 'save_draft') {
+      const draftDate = String(body.date || '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(draftDate) || Number.isNaN(Date.parse(`${draftDate}T00:00:00Z`))) {
+        return NextResponse.json({ success: false, message: 'A valid business date is required to save this draft.' }, { status: 400 });
+      }
+      const draft = cleanDraft(body, draftDate);
+      await updateState<{ drafts: Record<string, any> }, void>(DRAFTS_KEY, () => ({ drafts: {} }), (state) => {
+        if (!state.drafts || typeof state.drafts !== 'object') state.drafts = {};
+        state.drafts[draftDate] = draft;
+      });
+      return NextResponse.json({ success: true, message: 'Daily collection draft saved.', draft });
+    }
+
     const {
       date,
       shift_start,
@@ -460,6 +543,14 @@ export async function POST(req: Request) {
       if (!message.includes('public.app_state') && !message.includes('app_state') && !message.includes('schema cache')) {
         throw error;
       }
+    }
+
+    try {
+      await updateState<{ drafts: Record<string, any> }, void>(DRAFTS_KEY, () => ({ drafts: {} }), (state) => {
+        if (state.drafts && typeof state.drafts === 'object') delete state.drafts[reportDate];
+      });
+    } catch (error) {
+      console.warn('[day-close] finalized report saved but draft cleanup failed:', (error as Error)?.message);
     }
 
     return NextResponse.json({

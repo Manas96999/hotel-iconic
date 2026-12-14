@@ -170,7 +170,7 @@ export function consolidateOrders(rawOrders: any[]): ConsolidatedBill[] {
     orderGroup.forEach(ord => {
       subtotal += Number(ord.total_amount || 0);
       ord.parsedItems.forEach((item: any) => {
-        if (item && item.name && item.id !== 'NOTE' && !item.id?.startsWith('PAYMENT_') && !item.id?.startsWith('CUSTOMER_') && !item.id?.startsWith('SETTLEMENT_')) {
+        if (item && item.name && item.id !== 'NOTE' && item.id !== 'DUE_PAYMENT' && !item.id?.startsWith('PAYMENT_') && !item.id?.startsWith('CUSTOMER_') && !item.id?.startsWith('SETTLEMENT_')) {
           const qty = Number(item.qty || 1);
           const price = Number(item.price || 0);
           if (!foodItemsMap[item.name]) {
@@ -195,7 +195,7 @@ export function consolidateOrders(rawOrders: any[]): ConsolidatedBill[] {
       id: billId,
       order_ids: orderIds,
       table_number: firstOrder.table_number,
-      status: orderGroup.every(o => o.status === 'completed') ? 'completed' : firstOrder.status,
+      status: orderGroup.every(o => o.status === 'completed' || o.status === 'paid') ? 'completed' : firstOrder.status,
       created_at: firstOrder.created_at,
       settled_at: settledAt,
       subtotal: finalSubtotal,
