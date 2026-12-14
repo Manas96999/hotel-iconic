@@ -159,7 +159,7 @@ export default function PetpoojaPOSPage() {
   const [customDiscountAmt, setCustomDiscountAmt] = useState<number>(0);
   const [discountMode, setDiscountMode] = useState<"percent" | "flat">("percent");
   const [discountReason, setDiscountReason] = useState<string>("Owner Comp");
-  const [applyServiceCharge, setApplyServiceCharge] = useState<boolean>(true);
+  const [applyServiceCharge, setApplyServiceCharge] = useState<boolean>(false);
 
   // Modals
   const [isShiftModalOpen, setIsShiftModalOpen] = useState(false);
@@ -672,14 +672,13 @@ export default function PetpoojaPOSPage() {
   const acFull = acAmount(discountedSubtotal, billing);
   const acCharge = applyAc ? acFull : 0;
   const gst = Math.round((discountedSubtotal + acCharge) * 0.05); // 5% GST (2.5% CGST + 2.5% SGST), also on AC charge
-  const serviceCharge = applyServiceCharge ? Math.round(discountedSubtotal * 0.05) : 0;
+  const serviceCharge = 0;
   const grandTotal = discountedSubtotal + acCharge + gst + serviceCharge;
 
   const calcTableGrandTotal = (subTotal: number) => {
     const ac = billing.acEnabled ? acAmount(subTotal, billing) : 0;
     const tax = Math.round((subTotal + ac) * 0.05);
-    const sc = Math.round(subTotal * 0.05);
-    return subTotal + ac + tax + sc;
+    return subTotal + ac + tax;
   };
 
   const printKOTSlip = async (
@@ -1809,8 +1808,7 @@ export default function PetpoojaPOSPage() {
                               if (!grp) return;
                               const ac = billing.acEnabled ? acAmount(grp.total, billing) : 0;
                               const tax = Math.round((grp.total + ac) * 0.05);
-                              const sc = Math.round(grp.total * 0.05);
-                              printOfficialInvoice(grp.table, grp.orders, grp.total, 0, tax, sc, grp.total + ac + tax + sc);
+                              printOfficialInvoice(grp.table, grp.orders, grp.total, 0, tax, 0, grp.total + ac + tax);
                             }}
                             className="p-1.5 rounded bg-gray-900 hover:bg-black text-white cursor-pointer"
                           >
@@ -2449,19 +2447,6 @@ export default function PetpoojaPOSPage() {
                           <span className="font-mono text-gray-500 text-[11px] shrink-0">₹{acFull}</span>
                         </div>
                       )}
-                      {/* Service charge toggle */}
-                      <div className="flex items-center justify-between pt-1 border-t border-gray-100">
-                        <label className="text-gray-600 flex items-center gap-1.5 cursor-pointer text-[11px]">
-                          <input
-                            type="checkbox"
-                            checked={applyServiceCharge}
-                            onChange={e => setApplyServiceCharge(e.target.checked)}
-                            className="rounded text-gray-900"
-                          />
-                          <span>Apply Service Charge (5%)</span>
-                        </label>
-                        <span className="font-mono text-gray-500 text-[11px] shrink-0">₹{serviceCharge}</span>
-                      </div>
                     </div>
                   )}
                 </div>
