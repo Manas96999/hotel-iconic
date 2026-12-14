@@ -55,7 +55,13 @@ export function normalizeTableCodeForSection(value: string, section: Pick<TableS
 export function formatPosTableLabel(tableNumber: string, sectionName: string): string {
   const code = normalizeTableCodeForSection(tableNumber, sectionName);
   const match = code.match(/^([A-Z]+)(\d+)$/);
-  if (match) return `${match[1]}-${match[2]}`;
+  if (match) {
+    const prefix = match[1];
+    let num = Number(match[2]);
+    if (prefix === 'G' && num >= 31 && num <= 38) num -= 30;
+    else if (prefix === 'B' && num >= 41 && num <= 55) num -= 40;
+    return `${prefix}-${num}`;
+  }
   return /^\d+$/.test(code) ? code.padStart(2, '0') : code;
 }
 
