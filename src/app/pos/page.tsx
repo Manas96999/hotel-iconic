@@ -170,7 +170,7 @@ export default function PetpoojaPOSPage() {
   const [waModal, setWaModal] = useState<{
     isOpen: boolean;
     data: any;
-    paymentMethod: 'CASH' | 'UPI' | 'SPLIT' | null;
+    paymentMethod: 'CASH' | 'UPI' | 'SPLIT' | 'DUE' | null;
   }>({ isOpen: false, data: null, paymentMethod: null });
   const [waPhone, setWaPhone] = useState('');
   const [cashTendered, setCashTendered] = useState<number>(0);
@@ -817,7 +817,7 @@ export default function PetpoojaPOSPage() {
   const markPaid = async (
     tableNumber: string, 
     orderIds: number[], 
-    paymentMethod: 'CASH' | 'UPI' | 'SWIGGY' | 'ZOMATO' | 'SPLIT', 
+    paymentMethod: 'CASH' | 'UPI' | 'SWIGGY' | 'ZOMATO' | 'SPLIT' | 'DUE', 
     customerPhoneNum?: string,
     financials?: {
       subtotal?: number;
@@ -3280,80 +3280,26 @@ export default function PetpoojaPOSPage() {
             </div>
 
             <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto flex-1">
-              {/* Service Charge Quick Opt-Out / Toggle */}
-              <div className="flex items-center justify-between p-2.5 bg-amber-50/80 border border-amber-200 rounded-2xl">
-                <div className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    id="waModalScToggle"
-                    checked={(waModal.data.serviceCharge || 0) > 0}
-                    onChange={(e) => {
-                      const enabled = e.target.checked;
-                      const sub = waModal.data.subtotal || 0;
-                      const disc = waModal.data.discount || 0;
-                      const net = Math.max(0, sub - disc);
-                      const g = waModal.data.gst || Math.round(net * 0.05);
-                      const sc = enabled ? Math.round(net * 0.05) : 0;
-                      const newGrand = net + (waModal.data.acCharge || 0) + g + sc;
-                      setWaModal(prev => ({
-                        ...prev,
-                        data: {
-                          ...prev.data,
-                          serviceCharge: sc,
-                          grandTotal: newGrand
-                        }
-                      }));
-                      if (waModal.paymentMethod === 'CASH') {
-                        setCashTendered(newGrand);
-                      } else if (waModal.paymentMethod === 'SPLIT') {
-                        setSplitCashAmt(Math.round(newGrand / 2));
-                      }
-                      toast(enabled ? "Service charge added" : "Service charge removed (₹0)", {
-                        icon: enabled ? "➕" : "➖"
-                      });
+              {/* Payment Method Selector */}
+              <div className="grid grid-cols-4 gap-1.5">
+                {(['CASH', 'UPI', 'SPLIT', 'DUE'] as const).map(mode => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => {
+                      setWaModal(prev => ({ ...prev, paymentMethod: mode }));
+                      if (mode === 'CASH') setCashTendered(waModal.data?.grandTotal || 0);
+                      else if (mode === 'SPLIT') setSplitCashAmt(Math.round((waModal.data?.grandTotal || 0) / 2));
                     }}
-                    className="w-4 h-4 rounded text-amber-600 focus:ring-amber-500 accent-amber-600 cursor-pointer"
-                  />
-                  <label htmlFor="waModalScToggle" className="cursor-pointer text-xs font-bold text-gray-800">
-                    Service Charge (5% - ₹{Math.round((waModal.data.subtotal || 0) * 0.05)})
-                  </label>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const currentlyOn = (waModal.data.serviceCharge || 0) > 0;
-                    const enabled = !currentlyOn;
-                    const sub = waModal.data.subtotal || 0;
-                    const disc = waModal.data.discount || 0;
-                    const net = Math.max(0, sub - disc);
-                    const g = waModal.data.gst || Math.round(net * 0.05);
-                    const sc = enabled ? Math.round(net * 0.05) : 0;
-                    const newGrand = net + (waModal.data.acCharge || 0) + g + sc;
-                    setWaModal(prev => ({
-                      ...prev,
-                      data: {
-                        ...prev.data,
-                        serviceCharge: sc,
-                        grandTotal: newGrand
-                      }
-                    }));
-                    if (waModal.paymentMethod === 'CASH') {
-                      setCashTendered(newGrand);
-                    } else if (waModal.paymentMethod === 'SPLIT') {
-                      setSplitCashAmt(Math.round(newGrand / 2));
-                    }
-                    toast(enabled ? "Service charge added" : "Service charge removed (₹0)", {
-                      icon: enabled ? "➕" : "➖"
-                    });
-                  }}
-                  className={`text-[11px] font-bold px-2.5 py-1 rounded-xl transition ${
-                    (waModal.data.serviceCharge || 0) > 0 
-                      ? "text-red-700 bg-red-100 hover:bg-red-200" 
-                      : "text-emerald-700 bg-emerald-100 hover:bg-emerald-200"
-                  }`}
-                >
-                  {(waModal.data.serviceCharge || 0) > 0 ? "Remove SC" : "+ Add SC"}
-                </button>
+                    className={`py-2 px-1 rounded-xl font-black text-xs transition border-2 ${
+                      waModal.paymentMethod === mode
+                        ? "bg-gray-900 text-white border-gray-900 shadow-xs"
+                        : "bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100"
+                    }`}
+                  >
+                    {mode}
+                  </button>
+                ))}
               </div>
 
               {/* CASH TENDER CALCULATOR */}
@@ -3446,14 +3392,33 @@ export default function PetpoojaPOSPage() {
                 </div>
               )}
 
-              {/* Customer Mobile (Optional) */}
+              {/* Discount Amount (₹) */}
               <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">Customer Mobile Number (Optional):</label>
+                <label className="block text-xs font-bold text-gray-700 mb-1">Discount (₹):</label>
                 <input
-                  type="tel"
-                  placeholder="e.g. 9876543210 (for WhatsApp invoice)"
-                  value={waPhone}
-                  onChange={(e) => setWaPhone(e.target.value)}
+                  type="number"
+                  min="0"
+                  placeholder="0"
+                  value={waModal.data.discount || ""}
+                  onChange={(e) => {
+                    const sub = waModal.data.subtotal || 0;
+                    const disc = Math.min(sub, Math.max(0, Number(e.target.value) || 0));
+                    const net = Math.max(0, sub - disc);
+                    const ac = billing.acEnabled ? acAmount(net, billing) : 0;
+                    const g = Math.round((net + ac) * 0.05);
+                    const newGrand = net + ac + g;
+                    setWaModal(prev => ({
+                      ...prev,
+                      data: {
+                        ...prev.data,
+                        discount: disc,
+                        gst: g,
+                        grandTotal: newGrand
+                      }
+                    }));
+                    if (waModal.paymentMethod === 'CASH') setCashTendered(newGrand);
+                    else if (waModal.paymentMethod === 'SPLIT') setSplitCashAmt(Math.round(newGrand / 2));
+                  }}
                   className="w-full border-2 border-gray-200 rounded-xl p-2.5 font-mono font-bold text-gray-800 focus:border-gray-900 outline-none text-xs"
                 />
               </div>
