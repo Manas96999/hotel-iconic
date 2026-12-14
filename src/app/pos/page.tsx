@@ -424,7 +424,8 @@ export default function PetpoojaPOSPage() {
           const deduped = json.orders.filter((o: any) => {
             const ms = new Date(o.paid_at || o.updated_at || o.created_at || 0).getTime();
             const bucket = Math.floor(ms / 300000);
-            const key = `${o.table_number}::${bucket}::${o.total_amount}`;
+            const gTot = getSettledOrderFinancials(o).grandTotal;
+            const key = `${o.table_number}::${bucket}::${gTot}`;
             if (seen.has(key)) return false;
             seen.add(key);
             return true;
@@ -1811,20 +1812,51 @@ export default function PetpoojaPOSPage() {
                           >
                             <Eye size={14} />
                           </span>
-                          <span
-                            role="button"
-                            title="Print Bill"
-                            onClick={() => {
-                              const grp = tableGroups[t.tableNumber];
-                              if (!grp) return;
-                              const ac = billing.acEnabled ? acAmount(grp.total, billing) : 0;
-                              const tax = Math.round((grp.total + ac) * 0.05);
-                              printOfficialInvoice(grp.table, grp.orders, grp.total, 0, tax, 0, grp.total + ac + tax);
-                            }}
-                            className="p-1.5 rounded bg-gray-900 hover:bg-black text-white cursor-pointer"
-                          >
-                            <Printer size={14} />
-                          </span>
+                          {isBilling ? (
+                            <span
+                              role="button"
+                              title="Settle & Clear Table"
+                              onClick={() => {
+                                const grp = tableGroups[t.tableNumber];
+                                if (!grp) return;
+                                const ac = billing.acEnabled ? acAmount(grp.total, billing) : 0;
+                                const tax = Math.round((grp.total + ac) * 0.05);
+                                const gTot = grp.total + ac + tax;
+                                setCashTendered(gTot);
+                                setWaModal({
+                                  isOpen: true,
+                                  paymentMethod: "CASH",
+                                  data: {
+                                    tableNumber: grp.table,
+                                    groupOrders: grp.orders,
+                                    grandTotal: gTot,
+                                    subtotal: grp.total,
+                                    discount: 0,
+                                    gst: tax,
+                                    serviceCharge: 0,
+                                  },
+                                });
+                              }}
+                              className="px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-[10px] cursor-pointer"
+                            >
+                              Settle
+                            </span>
+                          ) : (
+                            <span
+                              role="button"
+                              title="Print Bill"
+                              onClick={() => {
+                                const grp = tableGroups[t.tableNumber];
+                                if (!grp) return;
+                                const ac = billing.acEnabled ? acAmount(grp.total, billing) : 0;
+                                const tax = Math.round((grp.total + ac) * 0.05);
+                                printOfficialInvoice(grp.table, grp.orders, grp.total, 0, tax, 0, grp.total + ac + tax);
+                              }}
+                              className="p-1.5 rounded bg-gray-900 hover:bg-black text-white cursor-pointer"
+                            >
+                              <Printer size={14} />
+                            </span>
+                          )}
                         </div>
                       </div>
                     )}
@@ -2251,35 +2283,56 @@ export default function PetpoojaPOSPage() {
                         <span className="font-mono text-blue-950 font-bold">₹{activeGroup.total}</span>
                       </div>
 
-                      <div className="space-y-1.5 max-h-36 overflow-y-auto">
-                        {activeGroup.orders.map((ord: any) => {
-                          let items: any[] = [];
-                          try {
-                            items = typeof ord.items === "string" ? JSON.parse(ord.items) : ord.items;
-                          } catch (e) {}
-
-                          return (
-                            <div key={ord.id} className="bg-blue-50/40 p-2 rounded-xl text-xs space-y-0.5">
-                              <div className="flex justify-between text-[10px] font-bold text-gray-500">
-                                <span>KOT #{ord.order_number || ord.id}</span>
-                                <span className="uppercase text-blue-700 font-black">{ord.status}</span>
-                              </div>
-                              {Array.isArray(items) && items.filter(i => i.id !== "NOTE").map((it, idx) => (
-                                <div key={idx} className="flex justify-between text-gray-800 text-[11px]">
-                                  <span>{it.qty}x {it.name}</span>
-                                  <span className="flex items-center gap-2"><span className="font-mono font-bold">₹{it.price * it.qty}</span><span className="flex items-center gap-1 shrink-0">
-                                    {["received","pending","preparing","ready","served","billing"].includes(ord.status) && Number(it.qty) > 1 && (
-                                      <button title="Reduce quantity by 1" onClick={async () => { const r = await editOrderItem(ord.id, String(it.id), it.name, Number(it.qty), 'minus'); r.message && toast(r.message); fetchOrders(); }} className="w-5 h-5 rounded bg-amber-100 text-amber-800 font-black leading-none">−</button>
-                                    )}
-                                    {["received","pending","preparing","ready","served","billing"].includes(ord.status) && (
-                                      <button title="Cancel this item" onClick={async () => { const r = await editOrderItem(ord.id, String(it.id), it.name, Number(it.qty), 'cancel'); r.message && toast(r.message); fetchOrders(); }} className="w-5 h-5 rounded bg-red-100 text-red-700 font-black leading-none">✕</button>
-                                    )}
-                                  </span></span>
-                                </div>
-                              ))}
+                      <div className="space-y-1 max-h-40 overflow-y-auto bg-blue-50/40 p-2 rounded-xl">
+                        {(() => {
+                          const merged = new Map<string, { name: string; price: number; qty: number; lastOrdId: number; lastOrdStatus: string; lastItemId: string; lastItemQty: number }>();
+                          for (const ord of activeGroup.orders) {
+                            let items: any[] = [];
+                            try { items = typeof ord.items === "string" ? JSON.parse(ord.items) : ord.items; } catch {}
+                            if (!Array.isArray(items)) continue;
+                            for (const it of items) {
+                              if (it.id === "NOTE") continue;
+                              const name = String(it.name || "Item");
+                              const price = Number(it.price || 0);
+                              const qty = Number(it.qty || 1);
+                              const key = `${name}::${price}`;
+                              const existing = merged.get(key);
+                              if (existing) {
+                                existing.qty += qty;
+                                existing.lastOrdId = ord.id;
+                                existing.lastOrdStatus = ord.status;
+                                existing.lastItemId = String(it.id);
+                                existing.lastItemQty = qty;
+                              } else {
+                                merged.set(key, {
+                                  name,
+                                  price,
+                                  qty,
+                                  lastOrdId: ord.id,
+                                  lastOrdStatus: ord.status,
+                                  lastItemId: String(it.id),
+                                  lastItemQty: qty,
+                                });
+                              }
+                            }
+                          }
+                          return Array.from(merged.values()).map((it, idx) => (
+                            <div key={idx} className="flex justify-between items-center text-gray-800 text-[11px] py-0.5">
+                              <span>{it.qty}x {it.name}</span>
+                              <span className="flex items-center gap-2">
+                                <span className="font-mono font-bold">₹{it.price * it.qty}</span>
+                                <span className="flex items-center gap-1 shrink-0">
+                                  {["received","pending","preparing","ready","served","billing"].includes(it.lastOrdStatus) && it.qty > 1 && (
+                                    <button title="Reduce quantity by 1" onClick={async () => { const r = await editOrderItem(it.lastOrdId, it.lastItemId, it.name, it.lastItemQty, 'minus'); r.message && toast(r.message); fetchOrders(); }} className="w-5 h-5 rounded bg-amber-100 text-amber-800 font-black leading-none">−</button>
+                                  )}
+                                  {["received","pending","preparing","ready","served","billing"].includes(it.lastOrdStatus) && (
+                                    <button title="Cancel this item" onClick={async () => { const r = await editOrderItem(it.lastOrdId, it.lastItemId, it.name, it.lastItemQty, 'cancel'); r.message && toast(r.message); fetchOrders(); }} className="w-5 h-5 rounded bg-red-100 text-red-700 font-black leading-none">✕</button>
+                                  )}
+                                </span>
+                              </span>
                             </div>
-                          );
-                        })}
+                          ));
+                        })()}
                       </div>
                     </div>
                   )}
