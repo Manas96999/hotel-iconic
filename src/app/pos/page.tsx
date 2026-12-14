@@ -1856,6 +1856,7 @@ export default function PetpoojaPOSPage() {
                       <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={14} />
                       <input
                         type="text"
+                        autoFocus
                         placeholder="Search dishes or short code (e.g. mb, bc)..."
                         value={searchQuery}
                         onChange={e => setSearchQuery(e.target.value)}
@@ -2623,7 +2624,7 @@ export default function PetpoojaPOSPage() {
                       </div>
 
                       {/* Dedicated Online Settle Buttons */}
-                      {activeGroup.table.toLowerCase().includes('swiggy') && (
+                      {activeGroup?.table?.toLowerCase().includes('swiggy') && (
                         <button
                           onClick={() => markPaid(
                             activeGroup.table, 
@@ -2638,7 +2639,7 @@ export default function PetpoojaPOSPage() {
                         </button>
                       )}
 
-                      {activeGroup.table.toLowerCase().includes('zomato') && (
+                      {activeGroup?.table?.toLowerCase().includes('zomato') && (
                         <button
                           onClick={() => markPaid(
                             activeGroup.table, 
