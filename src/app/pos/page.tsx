@@ -2365,7 +2365,22 @@ export default function PetpoojaPOSPage() {
                           <div key={c.item._cartKey || c.item.id} className="flex items-center justify-between text-xs py-1 border-b border-gray-50">
                             <div className="flex-1 pr-2">
                               <div className="font-bold text-gray-900 truncate">{c.item.name}</div>
-                              <div className="text-[10px] text-gray-500 font-mono">₹{c.item.price} each</div>
+                              <div className="flex items-center gap-1 text-[10px] text-gray-500 font-mono mt-0.5">
+                                <span>₹</span>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  value={c.item.price}
+                                  onChange={e => {
+                                    const newPrice = Math.max(0, Number(e.target.value) || 0);
+                                    const key = c.item._cartKey || String(c.item.id);
+                                    setCart(prev => prev[key] ? { ...prev, [key]: { ...prev[key], item: { ...prev[key].item, price: newPrice } } } : prev);
+                                  }}
+                                  className="w-14 px-1 py-0.5 bg-gray-50 border border-gray-200 rounded text-[10px] font-mono font-bold text-gray-800 focus:outline-none focus:ring-1 focus:ring-gray-400"
+                                />
+                                <span>each</span>
+                              </div>
                             </div>
 
                             <div className="flex items-center gap-1.5 shrink-0">
@@ -2376,7 +2391,19 @@ export default function PetpoojaPOSPage() {
                                 >
                                   -
                                 </button>
-                                <span className="font-mono font-bold w-4 text-center">{c.qty}</span>
+                                <input
+                                  type="number"
+                                  min="0.01"
+                                  step="any"
+                                  value={c.qty}
+                                  onChange={e => {
+                                    const val = parseFloat(e.target.value);
+                                    if (isNaN(val) || val <= 0) return;
+                                    const key = c.item._cartKey || String(c.item.id);
+                                    setCart(prev => prev[key] ? { ...prev, [key]: { ...prev[key], qty: val } } : prev);
+                                  }}
+                                  className="w-11 px-1 py-0.5 bg-white border border-gray-200 rounded font-mono font-bold text-center text-xs focus:outline-none focus:ring-1 focus:ring-gray-400"
+                                />
                                 <button
                                   onClick={() => addToCart(c.item)}
                                   className="w-5 h-5 flex items-center justify-center hover:bg-gray-200 rounded text-gray-700"
@@ -2384,8 +2411,8 @@ export default function PetpoojaPOSPage() {
                                   +
                                 </button>
                               </div>
-                              <span className="font-mono font-black text-gray-900 w-11 text-right">
-                                ₹{c.item.price * c.qty}
+                              <span className="font-mono font-black text-gray-900 w-12 text-right">
+                                ₹{Math.round(c.item.price * c.qty)}
                               </span>
                             </div>
                           </div>
