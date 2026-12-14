@@ -422,10 +422,8 @@ export default function PetpoojaPOSPage() {
         if (json.success && Array.isArray(json.orders)) {
           const seen = new Set<string>();
           const deduped = json.orders.filter((o: any) => {
-            const ms = new Date(o.paid_at || o.updated_at || o.created_at || 0).getTime();
-            const bucket = Math.floor(ms / 300000);
             const gTot = getSettledOrderFinancials(o).grandTotal;
-            const key = `${o.table_number}::${bucket}::${gTot}`;
+            const key = `${o.table_number}::${gTot}`;
             if (seen.has(key)) return false;
             seen.add(key);
             return true;
