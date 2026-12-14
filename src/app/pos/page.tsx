@@ -420,7 +420,17 @@ export default function PetpoojaPOSPage() {
       if (res.ok) {
         const json = await res.json();
         if (json.success && Array.isArray(json.orders)) {
-          setSettledOrders(json.orders);
+          const seen = new Set<string>();
+          const deduped = json.orders.filter((o: any) => {
+            const ts = String(o.updated_at || o.created_at || "").slice(0, 16);
+            const key = o.invoice_number
+              ? `inv:${o.invoice_number}`
+              : `${o.table_number}::${ts}::${o.total_amount}`;
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          });
+          setSettledOrders(deduped);
         }
       }
     } catch {}
@@ -1723,9 +1733,6 @@ export default function PetpoojaPOSPage() {
                           <span className="text-sm sm:text-base font-black text-gray-900 font-mono leading-tight">
                             {formatPosTableLabel(t.tableNumber, t.sectionName)}
                           </span>
-                          <span className="text-[8px] sm:text-[9px] text-gray-700 font-bold">
-                            [{t.sectionName}]
-                          </span>
                         </div>
                         {isFree && (
                           <div className="flex items-center gap-1 mt-0.5">
@@ -1769,16 +1776,23 @@ export default function PetpoojaPOSPage() {
 
                     {/* Tile Footer Action */}
                     {!isFree && (
-                      <div className="pt-1 border-t border-black/10 flex items-center justify-between text-xs text-gray-800">
-                        <span className="text-[9px] sm:text-[10px] font-bold text-gray-900">Settle</span>
-                        <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
+                      <div className="pt-1 border-t border-black/10 flex items-center justify-end text-xs text-gray-800">
+                        <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
                           <span
                             role="button"
-                            title="View running items"
-                            onClick={() => setQuickViewTable(t.tableNumber)}
-                            className="p-1 rounded bg-white/80 hover:bg-white text-gray-800 border border-black/15 cursor-pointer"
+                            title="Open table"
+                            onClick={() => {
+                              setSelectedTable(t.tableNumber);
+                              setMobilePunchView('cart');
+                              setCart({});
+                              setSearchQuery("");
+                              setCookingNotes("");
+                              setDiscountPercent(0);
+                              setCustomDiscountAmt(0);
+                            }}
+                            className="p-1.5 rounded bg-white/80 hover:bg-white text-gray-800 border border-black/15 cursor-pointer"
                           >
-                            <Eye size={11} />
+                            <Eye size={14} />
                           </span>
                           <span
                             role="button"
@@ -1791,9 +1805,9 @@ export default function PetpoojaPOSPage() {
                               const sc = Math.round(grp.total * 0.05);
                               printOfficialInvoice(grp.table, grp.orders, grp.total, 0, tax, sc, grp.total + ac + tax + sc);
                             }}
-                            className="p-1 rounded bg-gray-900 hover:bg-black text-white cursor-pointer"
+                            className="p-1.5 rounded bg-gray-900 hover:bg-black text-white cursor-pointer"
                           >
-                            <Printer size={11} />
+                            <Printer size={14} />
                           </span>
                         </div>
                       </div>
