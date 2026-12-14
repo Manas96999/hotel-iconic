@@ -985,7 +985,7 @@ export default function PetpoojaPOSPage() {
     const orderType = isDelivery ? tableNumber : 'Dine-in';
     const location = isDelivery ? 'Counter' : `Table ${tableNumber}`;
 
-    const billItems = groupOrders.flatMap(order => {
+    const rawBillItems = groupOrders.flatMap(order => {
       let parsed: any[] = [];
       try { parsed = typeof order.items === 'string' ? JSON.parse(order.items) : order.items; } catch(e) {}
       if (!Array.isArray(parsed)) parsed = [];
@@ -995,6 +995,18 @@ export default function PetpoojaPOSPage() {
       qty: Number(it.qty || 1),
       price: Number(it.price || 0),
     }));
+
+    const billItemsMap = new Map<string, { name: string; qty: number; price: number }>();
+    for (const it of rawBillItems) {
+      const key = `${it.name}::${it.price}`;
+      const existing = billItemsMap.get(key);
+      if (existing) {
+        existing.qty += it.qty;
+      } else {
+        billItemsMap.set(key, { ...it });
+      }
+    }
+    const billItems = Array.from(billItemsMap.values());
 
     const itemsRows = billItems.map((it) => `
       <tr>
@@ -1636,12 +1648,12 @@ export default function PetpoojaPOSPage() {
                       setDiscountPercent(0);
                       setCustomDiscountAmt(0);
                     }}
-                    className={`relative p-2 rounded-xl border-2 text-left flex flex-col justify-between transition-all active:scale-[0.98] shadow-xs min-h-[76px] sm:min-h-[84px] group ${
+                    className={`relative p-2 rounded-xl border-2 text-left flex flex-col justify-between transition-all active:scale-[0.98] shadow-xs h-[86px] sm:h-[92px] overflow-hidden group ${
                       isBilling
-                        ? "bg-orange-200 border-orange-500 ring-2 ring-orange-300 shadow-orange-100 animate-pulse"
+                        ? "bg-emerald-300 border-emerald-600 ring-2 ring-emerald-400 shadow-emerald-100"
                         : isOccupied
                         ? "bg-yellow-300 border-yellow-500 hover:bg-yellow-400/90 shadow-xs"
-                        : "bg-emerald-200 border-emerald-500 hover:bg-emerald-300/80"
+                        : "bg-white border-gray-200 hover:border-gray-400"
                     }`}
                   >
                     {/* Tile Top */}
@@ -1665,7 +1677,7 @@ export default function PetpoojaPOSPage() {
 
                       {/* Status Badges */}
                       {isBilling && (
-                        <span className="text-[8px] sm:text-[9px] font-extrabold uppercase bg-orange-600 text-white px-1.5 py-0.5 rounded-full shadow-xs shrink-0">
+                        <span className="text-[8px] sm:text-[9px] font-extrabold uppercase bg-emerald-700 text-white px-1.5 py-0.5 rounded-full shadow-xs shrink-0">
                           Bill
                         </span>
                       )}
@@ -1678,28 +1690,19 @@ export default function PetpoojaPOSPage() {
 
                     {/* Tile Middle / Running Data */}
                     {isOccupied && (
-                      <div className="my-1 p-1 bg-yellow-200/80 rounded-lg border border-yellow-500/50">
-                        <div className="flex items-baseline justify-between">
-                          <span className="text-[9px] sm:text-[10px] text-yellow-950 font-bold">Running</span>
-                          <span className="text-xs sm:text-sm font-black text-yellow-950 font-mono">₹{t.total}</span>
-                        </div>
-                        <div className="flex items-center justify-between text-[8px] sm:text-[9px] text-yellow-900 mt-0.5">
-                          <span>{t.itemCount} Items</span>
-                          <span className="flex items-center gap-0.5 font-mono">
-                            <Clock size={8} /> {t.elapsedMinutes}m
-                          </span>
+                      <div className="my-0.5 px-1.5 py-0.5 bg-yellow-200/80 rounded-md border border-yellow-500/50">
+                        <div className="flex items-baseline justify-between leading-tight">
+                          <span className="text-[9px] text-yellow-950 font-bold">{t.itemCount} Items · {t.elapsedMinutes}m</span>
+                          <span className="text-xs font-black text-yellow-950 font-mono">₹{t.total}</span>
                         </div>
                       </div>
                     )}
 
                     {isBilling && (
-                      <div className="my-1 p-1 bg-orange-100/80 rounded-lg border border-orange-400">
-                        <div className="flex items-baseline justify-between">
-                          <span className="text-[9px] sm:text-[10px] text-orange-950 font-bold">Bill Due</span>
-                          <span className="text-xs sm:text-sm font-black text-orange-950 font-mono">₹{t.total}</span>
-                        </div>
-                        <div className="text-[8px] sm:text-[9px] text-orange-900 mt-0.5">
-                          Requested
+                      <div className="my-0.5 px-1.5 py-0.5 bg-emerald-200/80 rounded-md border border-emerald-600/50">
+                        <div className="flex items-baseline justify-between leading-tight">
+                          <span className="text-[9px] text-emerald-950 font-bold">Bill Due</span>
+                          <span className="text-xs font-black text-emerald-950 font-mono">₹{t.total}</span>
                         </div>
                       </div>
                     )}

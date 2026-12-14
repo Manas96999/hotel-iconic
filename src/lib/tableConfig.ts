@@ -7,8 +7,11 @@ export interface TableSection {
 export function getTableCodePrefix(section: Pick<TableSection, 'id' | 'name'> | string): string | null {
   const label = typeof section === 'string' ? section : `${section.id} ${section.name}`;
   const normalized = label.toUpperCase();
+  if (normalized.includes('GARDEN')) return 'B';
+  if (normalized.includes('PRIVATE')) return 'G';
+  if (normalized.includes('INDOOR')) return 'R';
   if (normalized.includes('GROUND')) return 'G';
-  if (normalized.includes('GARDEN') || normalized.includes('ROOFTOP') || normalized.includes('ROOF')) return 'R';
+  if (normalized.includes('ROOFTOP') || normalized.includes('ROOF')) return 'R';
   if (/(?:^|[^A-Z])AC(?:$|[^A-Z])/.test(normalized)) return 'A';
   if (normalized.includes('TERRACE')) return 'T';
   return null;
@@ -41,7 +44,7 @@ export function normalizeTableCodeForSection(value: string, section: Pick<TableS
 
   if (!prefix) return code;
   const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const existingFloorCode = code.match(/^([GART])[-_]*(\d+)$/);
+  const existingFloorCode = code.match(/^([GARTB])[-_]*(\d+)$/);
   if (existingFloorCode) return `${prefix}${existingFloorCode[2]}`;
   const alreadyPrefixed = code.match(new RegExp(`^${escapedPrefix}[-_]*(.+)$`));
   if (alreadyPrefixed) return `${prefix}${alreadyPrefixed[1].replace(/^[-_]+/, '')}`;
