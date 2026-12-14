@@ -1066,10 +1066,10 @@ export default function PetpoojaPOSPage() {
             body {
               font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, monospace;
               color: #000;
-              width: 76mm;
+              width: 70mm;
               max-width: 100%;
               margin: 0 auto;
-              padding: 3mm 2.5mm;
+              padding: 2mm 2mm;
               font-size: 12px;
               line-height: 1.35;
               overflow: hidden;
@@ -1161,6 +1161,15 @@ export default function PetpoojaPOSPage() {
         </body>
       </html>
     `;
+
+    const orderIdsToBill = groupOrders.map((o: any) => o.id).filter(Boolean);
+    if (orderIdsToBill.length > 0) {
+      fetch("/api/orders/update", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderIds: orderIdsToBill, status: "billing" }),
+      }).then(() => fetchOrders()).catch(() => {});
+    }
 
     const billPrintResult = await printFinalCustomerBill("bill", invoiceHtml);
     if (billPrintResult !== "manual") return;
