@@ -13,6 +13,7 @@ type CollectionStats = {
   totalBills: number; grossSales: number; netSales: number; totalTax: number; serviceCharge: number;
   systemCash: number; systemUpi: number; systemOther: number; orderSummary: OrderSummary;
   paymentDetails: { cash: number; upi: number; card: number; other: number };
+  loggedCashExpense?: number; loggedCashWithdrawal?: number; loggedUpiExpense?: number; loggedUpiWithdrawal?: number;
 };
 type Amounts = {
   previousBalance: number; expense: number; withdrawal: number; topUp: number; salesReturn: number;
@@ -77,8 +78,8 @@ export default function DailyCollectionPage() {
       setManualEntry(savedEntry?.manual_entry === true);
       setAmounts({
         previousBalance: Number(savedEntry?.previous_day_balance ?? savedEntry?.opening_float ?? prior?.physical_cash ?? prior?.final_cash_balance ?? 0),
-        expense: Number(savedEntry?.cash_expense ?? savedEntry?.cash_drops ?? 0),
-        withdrawal: Number(savedEntry?.cash_withdrawal ?? 0),
+        expense: Number(savedEntry?.cash_expense ?? savedEntry?.cash_drops ?? stats.loggedCashExpense ?? 0),
+        withdrawal: Number(savedEntry?.cash_withdrawal ?? stats.loggedCashWithdrawal ?? 0),
         topUp: Number(savedEntry?.cash_top_up ?? 0),
         salesReturn: Number(savedEntry?.cash_sales_return ?? 0),
         grossSales: Number(savedEntry?.gross_sales ?? stats.grossSales),
@@ -349,6 +350,24 @@ export default function DailyCollectionPage() {
                   </label>)}
                 </div>
                 <p className="text-[11px] text-slate-400 mt-3">Previous day balance is prefilled from the last finalized collection. Adjust it if the amount carried into the drawer differs.</p>
+                {((stats.loggedCashExpense || 0) > 0 || (stats.loggedCashWithdrawal || 0) > 0 || (stats.loggedUpiExpense || 0) > 0) && (
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-950">
+                    <span>
+                      From <b>Daily Expenses</b>: Cash Expense <b>{money(stats.loggedCashExpense || 0)}</b> · Cash Withdrawal <b>{money(stats.loggedCashWithdrawal || 0)}</b> · UPI Out <b>{money((stats.loggedUpiExpense || 0) + (stats.loggedUpiWithdrawal || 0))}</b>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setAmounts(prev => ({
+                        ...prev,
+                        expense: Number(stats.loggedCashExpense || 0),
+                        withdrawal: Number(stats.loggedCashWithdrawal || 0),
+                      }))}
+                      className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px]"
+                    >
+                      Sync from Expenses
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="bg-white border border-slate-200 shadow-sm rounded-2xl p-5 flex flex-col justify-between">

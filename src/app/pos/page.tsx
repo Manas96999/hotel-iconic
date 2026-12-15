@@ -1707,40 +1707,119 @@ export default function PetpoojaPOSPage() {
     setSearchQuery("");
   };
 
+  const handlePrintCurrentBill = async () => {
+    let ordersToPrint = activeGroup ? [...activeGroup.orders] : [];
+    const tableNum = activeGroup?.table || selectedTable || "";
+    if (!tableNum) return;
+    if (ordersToPrint.length === 0 && cartItemCount === 0) {
+      toast.error("Please add at least 1 dish to print bill");
+      return;
+    }
+
+    if (cartItemCount > 0 && tableNum) {
+      const itemsPayload = Object.values(cart).map(c => ({
+        id: c.item.id,
+        name: c.item.name,
+        price: c.item.price,
+        qty: c.qty,
+        station: c.item.station || "KITCHEN"
+      }));
+      if (cookingNotes.trim()) {
+        itemsPayload.push({ id: "NOTE", name: `NOTE: ${cookingNotes.trim()}`, price: 0, qty: 1, station: "KITCHEN" });
+      }
+      try {
+        const res = await fetch("/api/orders", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            table_number: tableNum,
+            items: itemsPayload,
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          toast.error(data.message || data.error || "Failed to add items to bill");
+          return;
+        }
+        const newOrder = data.order || {
+          id: data.id || Date.now(),
+          table_number: tableNum,
+          items: itemsPayload,
+          total_amount: cartSubtotal,
+          status: "received",
+          created_at: new Date().toISOString()
+        };
+        ordersToPrint = [...ordersToPrint, newOrder];
+        setCart({});
+        setCookingNotes("");
+        fetchOrders();
+      } catch {
+        toast.error("Failed to save items before printing bill");
+        return;
+      }
+    }
+
+    await printOfficialInvoice(
+      tableNum,
+      ordersToPrint,
+      (activeGroup?.total || 0) + cartSubtotal,
+      calculatedDiscount,
+      gst,
+      serviceCharge,
+      grandTotal
+    );
+  };
+
+  const shortcutHandlersRef = React.useRef({
+    punchKotPrint: () => {},
+    printBill: () => {},
+    repeatLastItem: () => {},
+  });
+  shortcutHandlersRef.current = {
+    punchKotPrint: () => {
+      if (cartItemCount > 0 && !isPunching) {
+        void handlePunchKOT();
+      } else if (!isPunching) {
+        toast.error("Please add at least 1 dish to punch KOT");
+      }
+    },
+    printBill: () => {
+      void handlePrintCurrentBill();
+    },
+    repeatLastItem: () => {
+      const key = lastAddedCartKeyRef.current;
+      if (key && cart[key]) {
+        addToCart(cart[key].item);
+      }
+    },
+  };
+
   useEffect(() => {
     if (!selectedTable && activeView !== 'quick_bill') return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "F6") {
+      if (e.key === "F6" || e.key === "F3") {
         e.preventDefault();
-        if (cartItemCount > 0 && !isPunching) {
-          handlePunchKOT();
-        }
-        return;
-      }
-      if (e.key === "F3") {
-        e.preventDefault();
-        if (cartItemCount > 0 && !isPunching) {
-          handlePunchKOT(true);
-        }
+        e.stopPropagation();
+        shortcutHandlersRef.current.punchKotPrint();
         return;
       }
       if (e.key === "F2") {
         e.preventDefault();
-        document.getElementById("pos-print-bill-btn")?.click();
+        e.stopPropagation();
+        shortcutHandlersRef.current.printBill();
         return;
       }
       if (e.key !== "Enter" || e.repeat) return;
       const tag = (document.activeElement as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON") return;
-      const key = lastAddedCartKeyRef.current;
-      if (key && cart[key]) {
+      if (lastAddedCartKeyRef.current) {
         e.preventDefault();
-        addToCart(cart[key].item);
+        shortcutHandlersRef.current.repeatLastItem();
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [selectedTable, activeView, cart]);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [selectedTable, activeView]);
 
   return (
     <StationSecurityGuard stationName="POS & Billing Desk" stationRole="Cashier & Counter Staff">
@@ -3051,21 +3130,21 @@ export default function PetpoojaPOSPage() {
                   {cartItemCount > 0 && (
                     <div className="flex flex-col sm:flex-row gap-2 w-full">
                       <button
-                        onClick={handlePunchKOT}
+                        onClick={() => handlePunchKOT()}
                         disabled={isPunching}
-                        title="Punches this KOT and sends it to the Kitchen Printer through QZ Tray."
+                        title="Punches this KOT and sends it to the Kitchen Printer (Shortcuts: F3 / F6)"
                         className="flex-1 py-3 px-3 bg-[#1E1B16] hover:bg-black text-white font-black text-xs uppercase tracking-wider rounded-xl transition shadow-md flex items-center justify-center gap-1.5 active:scale-[0.98] disabled:opacity-50"
                       >
                         <Send size={15} />
-                        <span>{isPunching ? "Punching..." : "🔥 KOT & Print Slip"}</span>
+                        <span>{isPunching ? "Punching..." : "🔥 KOT & Print (F3 / F6)"}</span>
                       </button>
                       <button
                         onClick={() => handlePunchKOT(true)}
                         disabled={isPunching}
-                        title="Save KOT without printing slip (Shortcut: F3)"
+                        title="Save KOT without printing slip"
                         className="py-3 px-4 bg-amber-600 hover:bg-amber-700 text-white font-black text-xs uppercase tracking-wider rounded-xl transition shadow-md flex items-center justify-center gap-1.5 active:scale-[0.98] disabled:opacity-50 shrink-0"
                       >
-                        <span>KOT Only (F3)</span>
+                        <span>KOT Only</span>
                       </button>
                     </div>
                   )}
@@ -3075,66 +3154,10 @@ export default function PetpoojaPOSPage() {
                     <div className="space-y-2">
                       <button
                         id="pos-print-bill-btn"
-                        onClick={async () => {
-                          let ordersToPrint = activeGroup ? [...activeGroup.orders] : [];
-                          const tableNum = activeGroup?.table || selectedTable || "";
-                          if (cartItemCount > 0 && tableNum) {
-                            const itemsPayload = Object.values(cart).map(c => ({
-                              id: c.item.id,
-                              name: c.item.name,
-                              price: c.item.price,
-                              qty: c.qty,
-                              station: c.item.station || "KITCHEN"
-                            }));
-                            if (cookingNotes.trim()) {
-                              itemsPayload.push({ id: "NOTE", name: `NOTE: ${cookingNotes.trim()}`, price: 0, qty: 1, station: "KITCHEN" });
-                            }
-                            try {
-                              const res = await fetch("/api/orders", {
-                                method: "POST",
-                                headers: { "Content-Type": "application/json" },
-                                body: JSON.stringify({
-                                  tableNumber: tableNum,
-                                  items: itemsPayload,
-                                  totalAmount: cartSubtotal,
-                                  status: "received"
-                                })
-                              });
-                              const data = await res.json();
-                              if (!res.ok || !data.success) {
-                                toast.error(data.error || "Failed to add items to bill");
-                                return;
-                              }
-                              const newOrder = data.order || {
-                                id: data.id || Date.now(),
-                                table_number: tableNum,
-                                items: itemsPayload,
-                                total_amount: cartSubtotal,
-                                status: "received",
-                                created_at: new Date().toISOString()
-                              };
-                              ordersToPrint = [...ordersToPrint, newOrder];
-                              resetCart();
-                              setCookingNotes("");
-                              fetchOrders();
-                            } catch {
-                              toast.error("Failed to save items before printing bill");
-                              return;
-                            }
-                          }
-                          printOfficialInvoice(
-                            tableNum,
-                            ordersToPrint,
-                            (activeGroup?.total || 0) + cartSubtotal,
-                            calculatedDiscount,
-                            gst,
-                            serviceCharge,
-                            grandTotal
-                          );
-                        }}
+                        onClick={handlePrintCurrentBill}
                         className="w-full py-2 bg-gray-800 hover:bg-gray-900 text-white font-bold text-xs rounded-xl transition shadow-xs flex items-center justify-center gap-1.5"
                       >
-                        <Printer size={14} /> Print Bill / Tax Invoice
+                        <Printer size={14} /> Print Bill / Tax Invoice (F2)
                       </button>
 
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">

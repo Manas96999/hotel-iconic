@@ -7,6 +7,7 @@ import { isOwnerAuthorized } from '@/lib/ownerAuth';
 import { loadBilling } from '@/lib/billingServer';
 import { businessDate, businessDayRange } from '@/lib/businessDay';
 import { consolidateOrders, ConsolidatedBill } from '@/lib/orderConsolidation';
+import { readAllExpenses, summarizeExpenses } from '@/lib/expensesServer';
 
 
 const REPORTS_KEY = 'day_close_reports';
@@ -387,6 +388,10 @@ export async function GET(req: Request) {
       if (!message.includes('public.app_state') && !message.includes('app_state') && !message.includes('schema cache')) throw error;
     }
 
+    const allExpenses = await readAllExpenses();
+    const dateExpenses = allExpenses.filter((e) => e.date === dateParam);
+    const expenseSummary = summarizeExpenses(dateExpenses);
+
     return NextResponse.json({
       success: true,
       date: dateParam,
@@ -409,7 +414,11 @@ export async function GET(req: Request) {
         orderSummary,
         orderDetails,
         paymentDetails,
-        defaultFloat: 0
+        defaultFloat: 0,
+        loggedCashExpense: expenseSummary.cashExpense,
+        loggedCashWithdrawal: expenseSummary.cashWithdrawal,
+        loggedUpiExpense: expenseSummary.upiExpense,
+        loggedUpiWithdrawal: expenseSummary.upiWithdrawal,
       },
       closedReport,
       draft,
