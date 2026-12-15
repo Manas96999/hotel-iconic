@@ -71,7 +71,13 @@ export default function RootLayout({
           {children}
         </main>
         <PwaInstallPrompt />
-        <Toaster />
+        <Toaster
+          toastOptions={{
+            duration: 1000,
+            success: { duration: 1000 },
+            error: { duration: 1000 },
+          }}
+        />
         <OfflineBanner />
       </body>
     </html>
