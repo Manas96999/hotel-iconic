@@ -324,7 +324,7 @@ export default function CashierDashboard() {
       <!DOCTYPE html>
       <html>
         <head>
-          <title>Invoice ${escapeHtml(invoiceNo)} - ${escapeHtml(location)}</title>
+          <title>Bill - ${escapeHtml(location)}</title>
           <style>
             @page { margin: 0; size: 80mm auto; }
             * { box-sizing: border-box; }
@@ -439,11 +439,7 @@ export default function CashierDashboard() {
           <!-- Metadata -->
           <table class="meta-grid">
             <tr>
-              <td class="text-left" style="color:#555; width:35%;">Invoice No</td>
-              <td class="text-right bold">${escapeHtml(invoiceNo)}</td>
-            </tr>
-            <tr>
-              <td class="text-left" style="color:#555;">Date</td>
+              <td class="text-left" style="color:#555; width:35%;">Date</td>
               <td class="text-right">${escapeHtml(formattedDate)}</td>
             </tr>
             <tr>

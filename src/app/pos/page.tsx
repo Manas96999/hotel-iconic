@@ -1377,7 +1377,7 @@ export default function PetpoojaPOSPage() {
       <!DOCTYPE html>
       <html>
         <head>
-          <title>Invoice ${invoiceNo} - ${location}</title>
+          <title>Bill - ${location}</title>
           <style>
             @page { margin: 0; size: 80mm auto; }
             * { box-sizing: border-box; }
@@ -1428,8 +1428,7 @@ export default function PetpoojaPOSPage() {
           <div class="text-center bold" style="font-size: 12px; letter-spacing: 1.5px; margin: 2px 0;">TAX INVOICE</div>
           <div class="divider"></div>
           <table class="meta-grid">
-            <tr><td class="text-left" style="color:#555; width:35%;">Invoice No</td><td class="text-right bold">${invoiceNo}</td></tr>
-            <tr><td class="text-left" style="color:#555;">Date</td><td class="text-right">${formattedDate}</td></tr>
+            <tr><td class="text-left" style="color:#555; width:35%;">Date</td><td class="text-right">${formattedDate}</td></tr>
             <tr><td class="text-left" style="color:#555;">Type</td><td class="text-right">${orderType}</td></tr>
             <tr><td class="text-left" style="color:#555;">Location</td><td class="text-right bold">${escapeHtml(location)}</td></tr>
             <tr><td class="text-left" style="color:#555;">Cashier / Captain</td><td class="text-right">${escapeHtml(selectedCaptain)}</td></tr>
