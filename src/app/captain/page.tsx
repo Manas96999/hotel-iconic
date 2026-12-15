@@ -343,7 +343,7 @@ export default function CaptainPortal() {
         ...prev,
         [matchedKey]: {
           ...existing,
-          qty: existing.qty - 1
+          qty: Math.round((existing.qty - 1) * 1000) / 1000
         }
       };
     });
@@ -369,14 +369,15 @@ export default function CaptainPortal() {
       const next = { ...prev };
       repeatItems.forEach((it: any) => {
         const id = String(it.id);
-        const qty = Math.max(1, Number(it.qty || 1));
+        const rawQty = Number(it.qty || 1);
+        const qty = Number.isFinite(rawQty) && rawQty > 0 ? Math.round(rawQty * 1000) / 1000 : 1;
         const menuItem = menuItems.find(m => String(m.id) === id);
         const item = menuItem ? { ...menuItem, name: it.name || menuItem.name, menuBaseName: menuItem.name } : it;
         const cartKey = item.name !== item.menuBaseName ? `${id}::${item.name}` : id;
         item._cartKey = cartKey;
         next[cartKey] = {
           item,
-          qty: (next[cartKey]?.qty || 0) + qty,
+          qty: Math.round(((next[cartKey]?.qty || 0) + qty) * 1000) / 1000,
         };
       });
       return next;
@@ -385,8 +386,8 @@ export default function CaptainPortal() {
   };
 
   const cartItems = Object.values(cart);
-  const cartItemCount = cartItems.reduce((acc, c) => acc + c.qty, 0);
-  const cartSubtotal = cartItems.reduce((acc, c) => acc + (c.item.price * c.qty), 0);
+  const cartItemCount = Math.round(cartItems.reduce((acc, c) => acc + c.qty, 0) * 1000) / 1000;
+  const cartSubtotal = Math.round(cartItems.reduce((acc, c) => acc + (c.item.price * c.qty), 0) * 100) / 100;
 
   // Send / Punch KOT to Kitchen via backend API
   const handlePunchKOT = async () => {
@@ -1156,9 +1157,10 @@ export default function CaptainPortal() {
                             <button
                               type="button"
                               onClick={() => {
-                                const val = window.prompt(`Enter bulk quantity for ${item.name}:`, String(qtyInCart));
+                                const val = window.prompt(`Enter quantity for ${item.name}:`, String(qtyInCart));
                                 if (val !== null) {
-                                  const parsed = parseInt(val.trim(), 10);
+                                  const rawParsed = parseFloat(val.trim());
+                                  const parsed = Number.isFinite(rawParsed) ? Math.round(rawParsed * 1000) / 1000 : NaN;
                                   if (!isNaN(parsed) && parsed >= 0) {
                                     const selectedName = nameChoices.length ? menuNameSelections[item.id] : item.name;
                                     if (nameChoices.length && !selectedName) {
@@ -1243,7 +1245,7 @@ export default function CaptainPortal() {
                   {cartItems.map(({ item, qty }) => (
                     <div key={item._cartKey || item.id} className="flex items-center justify-between gap-2 py-1.5 text-xs">
                       <span className="font-semibold text-zinc-800 truncate flex-1">{qty}x {item.name}</span>
-                      <span className="font-mono font-bold text-zinc-700 shrink-0">₹{Number(item.price) * qty}</span>
+                      <span className="font-mono font-bold text-zinc-700 shrink-0">₹{Math.round(Number(item.price) * qty * 100) / 100}</span>
                       <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"

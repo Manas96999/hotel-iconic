@@ -147,7 +147,14 @@ export default function PetpoojaPOSPage() {
   const [customerPhone, setCustomerPhone] = useState<string>("");
 
   // Punching Cart: { [itemId]: { item, qty, note } }
+  const roundQty = (n: number) => Math.round(n * 1000) / 1000;
+  const roundMoney = (n: number) => Math.round(n * 100) / 100;
   const [cart, setCart] = useState<{ [id: string]: { item: any; qty: number; note?: string } }>({});
+  const [qtyDrafts, setQtyDrafts] = useState<Record<string, string>>({});
+  const resetCart = () => {
+    setCart({});
+    setQtyDrafts({});
+  };
   const [menuNameSelections, setMenuNameSelections] = useState<Record<string, string>>({});
   const [cookingNotes, setCookingNotes] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
@@ -219,7 +226,7 @@ export default function PetpoojaPOSPage() {
     }
     setActiveView('quick_bill');
     setMobilePunchView('menu');
-    setCart({});
+    resetCart();
     setIsDeliveryChannelModalOpen(false);
     setOnlineOrderId("");
     setDeliveryRiderName("");
@@ -529,10 +536,11 @@ export default function PetpoojaPOSPage() {
         try {
           const parsed = typeof o.items === "string" ? JSON.parse(o.items) : o.items;
           if (Array.isArray(parsed)) {
-            itemCount += parsed.filter((it: any) => it.id !== "NOTE").reduce((sum: number, it: any) => sum + (it.qty || 1), 0);
+            itemCount += parsed.filter((it: any) => it.id !== "NOTE").reduce((sum: number, it: any) => sum + Number(it.qty || 1), 0);
           }
         } catch (e) {}
       });
+      itemCount = roundQty(itemCount);
     }
 
     // Identify Section dynamically
@@ -585,16 +593,33 @@ export default function PetpoojaPOSPage() {
     const selectedItem = { ...item, name: selectedName, menuBaseName: sourceName, _cartKey: cartKey };
     lastAddedCartKeyRef.current = cartKey;
     setSearchQuery("");
+    setQtyDrafts(prev => {
+      if (!(cartKey in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[cartKey];
+      return copy;
+    });
     setCart(prev => ({
       ...prev,
       [cartKey]: {
         item: selectedItem,
-        qty: (prev[cartKey]?.qty || 0) + 1
+        qty: roundQty((prev[cartKey]?.qty || 0) + 1)
       }
     }));
   };
 
   const removeFromCart = (itemId: string, preferredName?: string) => {
+    setQtyDrafts(prev => {
+      const next = { ...prev };
+      let changed = false;
+      for (const k of Object.keys(next)) {
+        if (k === itemId || k.startsWith(`${itemId}::`)) {
+          delete next[k];
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
     setCart(prev => {
       const preferredKey = preferredName
         ? Object.keys(prev).find(key => (key === itemId || key.startsWith(`${itemId}::`)) && prev[key]?.item?.name === preferredName)
@@ -617,24 +642,24 @@ export default function PetpoojaPOSPage() {
         ...prev,
         [matchedKey]: {
           ...existing,
-          qty: existing.qty - 1
+          qty: roundQty(existing.qty - 1)
         }
       };
     });
   };
 
   const cartItems = Object.values(cart);
-  const cartItemCount = cartItems.reduce((acc, c) => acc + c.qty, 0);
-  const cartSubtotal = cartItems.reduce((acc, c) => acc + (c.item.price * c.qty), 0);
-  const cartDiscountableSubtotal = cartItems.reduce(
+  const cartItemCount = roundQty(cartItems.reduce((acc, c) => acc + c.qty, 0));
+  const cartSubtotal = roundMoney(cartItems.reduce((acc, c) => acc + (c.item.price * c.qty), 0));
+  const cartDiscountableSubtotal = roundMoney(cartItems.reduce(
     (acc, c) => acc + (c.item.ignore_discount === true ? 0 : c.item.price * c.qty),
     0
-  );
+  ));
 
   // Financial calculations for Active Selected Table or Quick Cart
   const activeGroup = selectedTable ? tableGroups[selectedTable] : null;
   const runningSubtotal = activeGroup ? activeGroup.total : 0;
-  const combinedSubtotal = runningSubtotal + cartSubtotal;
+  const combinedSubtotal = roundMoney(runningSubtotal + cartSubtotal);
   const runningDiscountableSubtotal = activeGroup
     ? activeGroup.orders.reduce((sum: number, order: any) => {
         let parsed: any[] = [];
@@ -669,17 +694,17 @@ export default function PetpoojaPOSPage() {
     ? Math.min(discountableSubtotal, Math.round((discountableSubtotal * discountPercent) / 100))
     : Math.min(discountableSubtotal, customDiscountAmt);
 
-  const discountedSubtotal = Math.max(0, combinedSubtotal - calculatedDiscount);
+  const discountedSubtotal = roundMoney(Math.max(0, combinedSubtotal - calculatedDiscount));
   const acFull = acAmount(discountedSubtotal, billing);
   const acCharge = applyAc ? acFull : 0;
   const gst = Math.round((discountedSubtotal + acCharge) * 0.05); // 5% GST (2.5% CGST + 2.5% SGST), also on AC charge
   const serviceCharge = 0;
-  const grandTotal = discountedSubtotal + acCharge + gst + serviceCharge;
+  const grandTotal = roundMoney(discountedSubtotal + acCharge + gst + serviceCharge);
 
   const calcTableGrandTotal = (subTotal: number) => {
     const ac = billing.acEnabled ? acAmount(subTotal, billing) : 0;
     const tax = Math.round((subTotal + ac) * 0.05);
-    return subTotal + ac + tax;
+    return roundMoney(subTotal + ac + tax);
   };
 
   const printKOTSlip = async (
@@ -759,7 +784,7 @@ export default function PetpoojaPOSPage() {
           posKotIntentKey = null;
           enqueueOrder(idemKey, orderBody);
           toast("Offline — order saved on this device, will reach the kitchen automatically", { icon: "📶", duration: 5000 });
-          setCart({});
+          resetCart();
           setCookingNotes("");
           return null;
         }
@@ -798,7 +823,7 @@ export default function PetpoojaPOSPage() {
       }
 
       // Reset cart and return to tables view
-      setCart({});
+      resetCart();
       setCookingNotes("");
       fetchOrders();
       setSelectedTable(null);
@@ -865,7 +890,7 @@ export default function PetpoojaPOSPage() {
 
       toast.success(`Table ${tableNumber} Settled & Marked Available!`, { icon: "✅" });
       setSelectedTable(null);
-      setCart({});
+      resetCart();
       setDiscountPercent(0);
       setCustomDiscountAmt(0);
       setCustomerPhone("");
@@ -922,7 +947,7 @@ export default function PetpoojaPOSPage() {
       setDuePhone("");
       setDuePaidAmount("0");
       setSelectedTable(null);
-      setCart({});
+      resetCart();
       fetchOrders();
     } catch (error: any) {
       toast.error(error.message || 'Could not record due');
@@ -1023,7 +1048,7 @@ export default function PetpoojaPOSPage() {
       const key = `${it.name}::${it.price}`;
       const existing = billItemsMap.get(key);
       if (existing) {
-        existing.qty += it.qty;
+        existing.qty = roundQty(existing.qty + it.qty);
       } else {
         billItemsMap.set(key, { ...it });
       }
@@ -1033,9 +1058,9 @@ export default function PetpoojaPOSPage() {
     const itemsRows = billItems.map((it) => `
       <tr>
         <td style="padding: 3px 0; text-align: left; word-break: break-word;">${escapeHtml(it.name)}</td>
-        <td style="padding: 3px 0; text-align: center;">${escapeHtml(it.qty)}</td>
+        <td style="padding: 3px 0; text-align: center;">${escapeHtml(roundQty(Number(it.qty)))}</td>
         <td style="padding: 3px 0; text-align: right;">${escapeHtml(it.price)}</td>
-        <td style="padding: 3px 0; text-align: right; font-weight: 600;">${Number(it.price) * Number(it.qty)}</td>
+        <td style="padding: 3px 0; text-align: right; font-weight: 600;">${roundMoney(Number(it.price) * Number(it.qty))}</td>
       </tr>
     `).join('');
 
@@ -1677,7 +1702,7 @@ export default function PetpoojaPOSPage() {
                         onClick={() => {
                           setSelectedTable(g.table);
                           setMobilePunchView('cart');
-                          setCart({});
+                          resetCart();
                         }}
                         className={`p-2.5 bg-white text-gray-900 border rounded-xl text-left shadow-xs flex justify-between items-center transition ${borderHover}`}
                       >
@@ -1729,7 +1754,7 @@ export default function PetpoojaPOSPage() {
                     onClick={() => {
                       setSelectedTable(t.tableNumber);
                       setMobilePunchView(isFree ? 'menu' : 'cart');
-                      setCart({});
+                      resetCart();
                       setSearchQuery("");
                       setCookingNotes("");
                       setDiscountPercent(0);
@@ -1801,7 +1826,7 @@ export default function PetpoojaPOSPage() {
                             onClick={() => {
                               setSelectedTable(t.tableNumber);
                               setMobilePunchView('cart');
-                              setCart({});
+                              resetCart();
                               setSearchQuery("");
                               setCookingNotes("");
                               setDiscountPercent(0);
@@ -2168,7 +2193,7 @@ export default function PetpoojaPOSPage() {
                       <button
                         onClick={() => {
                           setSelectedTable(null);
-                          setCart({});
+                          resetCart();
                         }}
                         className="p-1.5 bg-white/10 hover:bg-white/20 rounded-lg text-xs font-bold text-gray-300"
                         title="Close Table"
@@ -2297,7 +2322,7 @@ export default function PetpoojaPOSPage() {
                               const key = `${name}::${price}`;
                               const existing = merged.get(key);
                               if (existing) {
-                                existing.qty += qty;
+                                existing.qty = roundQty(existing.qty + qty);
                                 existing.lastOrdId = ord.id;
                                 existing.lastOrdStatus = ord.status;
                                 existing.lastItemId = String(it.id);
@@ -2319,7 +2344,7 @@ export default function PetpoojaPOSPage() {
                             <div key={idx} className="flex justify-between items-center text-gray-800 text-[11px] py-0.5">
                               <span>{it.qty}x {it.name}</span>
                               <span className="flex items-center gap-2">
-                                <span className="font-mono font-bold">₹{it.price * it.qty}</span>
+                                <span className="font-mono font-bold">₹{roundMoney(it.price * it.qty)}</span>
                                 <span className="flex items-center gap-1 shrink-0">
                                   <button title="Add 1 more (new KOT)" onClick={() => addToCart({ id: it.lastItemId, name: it.name, price: it.price })} className="w-5 h-5 rounded bg-emerald-100 text-emerald-800 font-black leading-none">+</button>
                                   {["received","pending","preparing","ready","served","billing"].includes(it.lastOrdStatus) && it.qty > 1 && (
@@ -2343,7 +2368,7 @@ export default function PetpoojaPOSPage() {
                       <span>New Items to Punch ({cartItemCount})</span>
                       {cartItemCount > 0 && (
                         <button
-                          onClick={() => setCart({})}
+                          onClick={resetCart}
                           className="text-[10px] text-red-600 font-bold hover:underline"
                         >
                           Clear
@@ -2394,17 +2419,29 @@ export default function PetpoojaPOSPage() {
                                   -
                                 </button>
                                 <input
-                                  type="number"
-                                  min="0.01"
-                                  step="any"
-                                  value={c.qty}
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={qtyDrafts[c.item._cartKey || String(c.item.id)] ?? String(c.qty)}
                                   onChange={e => {
-                                    const val = parseFloat(e.target.value);
-                                    if (isNaN(val) || val <= 0) return;
                                     const key = c.item._cartKey || String(c.item.id);
-                                    setCart(prev => prev[key] ? { ...prev, [key]: { ...prev[key], qty: val } } : prev);
+                                    const raw = e.target.value;
+                                    if (!/^\d*(\.\d{0,3})?$/.test(raw)) return;
+                                    setQtyDrafts(prev => ({ ...prev, [key]: raw }));
+                                    const val = parseFloat(raw);
+                                    if (Number.isFinite(val) && val > 0 && val <= 100) {
+                                      const rounded = roundQty(val);
+                                      setCart(prev => prev[key] ? { ...prev, [key]: { ...prev[key], qty: rounded } } : prev);
+                                    }
                                   }}
-                                  className="w-11 px-1 py-0.5 bg-white border border-gray-200 rounded font-mono font-bold text-center text-xs focus:outline-none focus:ring-1 focus:ring-gray-400"
+                                  onBlur={() => {
+                                    const key = c.item._cartKey || String(c.item.id);
+                                    setQtyDrafts(prev => {
+                                      const copy = { ...prev };
+                                      delete copy[key];
+                                      return copy;
+                                    });
+                                  }}
+                                  className="w-12 px-1 py-0.5 bg-white border border-gray-200 rounded font-mono font-bold text-center text-xs focus:outline-none focus:ring-1 focus:ring-gray-400"
                                 />
                                 <button
                                   onClick={() => addToCart(c.item)}
@@ -2414,7 +2451,7 @@ export default function PetpoojaPOSPage() {
                                 </button>
                               </div>
                               <span className="font-mono font-black text-gray-900 w-12 text-right">
-                                ₹{Math.round(c.item.price * c.qty)}
+                                ₹{roundMoney(c.item.price * c.qty)}
                               </span>
                             </div>
                           </div>
@@ -2648,7 +2685,7 @@ export default function PetpoojaPOSPage() {
                                 created_at: new Date().toISOString()
                               };
                               ordersToPrint = [...ordersToPrint, newOrder];
-                              setCart({});
+                              resetCart();
                               setCookingNotes("");
                               fetchOrders();
                             } catch {
@@ -2935,7 +2972,7 @@ export default function PetpoojaPOSPage() {
                           <span className={it.id === "NOTE" ? "text-amber-800 font-bold" : "text-gray-800 font-medium"}>
                             {it.id === "NOTE" ? `📝 ${it.name}` : `${it.qty}x ${it.name}`}
                           </span>
-                          {it.id !== "NOTE" && <span className="font-mono text-gray-500">₹{it.price * it.qty}</span>}
+                          {it.id !== "NOTE" && <span className="font-mono text-gray-500">₹{roundMoney(Number(it.price) * Number(it.qty))}</span>}
                         </div>
                       ))}
                     </div>
@@ -3792,7 +3829,7 @@ export default function PetpoojaPOSPage() {
               }).map((it: any, idx: number) => (
                 <div key={idx} className="flex justify-between items-center py-1 border-b border-gray-100 last:border-0">
                   <span className="font-medium text-gray-800">{it.qty}x {it.name}</span>
-                  <span className="font-mono font-bold text-gray-900">₹{Number(it.price) * Number(it.qty)}</span>
+                  <span className="font-mono font-bold text-gray-900">₹{roundMoney(Number(it.price) * Number(it.qty))}</span>
                 </div>
               ))}
             </div>

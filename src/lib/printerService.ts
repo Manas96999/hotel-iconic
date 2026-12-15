@@ -409,6 +409,12 @@ function formatTimestamp(ts?: string): string {
   return d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true });
 }
 
+function formatPrintQty(qty: unknown): string {
+  const num = Number(qty);
+  if (!Number.isFinite(num)) return "0";
+  return String(Math.round(num * 1000) / 1000);
+}
+
 export function computeKotSubtotal(items: KotLineItem[]): number {
   return items.reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.qty) || 0), 0);
 }
@@ -429,7 +435,7 @@ export function buildKitchenKotHtml(payload: KotPayload): string {
       (item) => `
       <div style="display:flex; justify-content:space-between; align-items:flex-start; font-size:15px; font-weight:800; padding:6px 0; border-bottom:1px dashed #999;">
         <span style="flex:1; padding-right:8px;">${escapeHtml(item.name)}</span>
-        <span style="font-size:16px; white-space:nowrap;">x${escapeHtml(item.qty)}</span>
+        <span style="font-size:16px; white-space:nowrap;">x${escapeHtml(formatPrintQty(item.qty))}</span>
       </div>`
     )
     .join("");
@@ -516,7 +522,7 @@ export function buildBillingKotHtml(payload: KotPayload): string {
 
   const rows = payload.items
     .map((item) => {
-      const qty = Number(item.qty) || 0;
+      const qty = formatPrintQty(item.qty);
       return `
       <div style="display:flex; justify-content:space-between; align-items:flex-start; font-size:15px; font-weight:800; padding:6px 0; border-bottom:1px dashed #ccc;">
         <span style="flex:1; padding-right:8px;">${escapeHtml(item.name)}</span>
@@ -609,7 +615,7 @@ export function buildKitchenEscPosText(payload: KotPayload): string {
     `Time: ${timeStr}`,
     payload.captain ? `Captain: ${payload.captain}` : "",
     "------------------------------------------",
-    ...payload.items.map((i) => `${i.qty}x ${i.name}`),
+    ...payload.items.map((i) => `${formatPrintQty(i.qty)}x ${i.name}`),
     ...(payload.notes
       ? ["------------------------------------------", `CHEF NOTE: ${payload.notes.toUpperCase()}`]
       : []),
@@ -636,7 +642,7 @@ export function buildBillingEscPosText(payload: KotPayload): string {
     `Time: ${timeStr}`,
     payload.captain ? `Captain: ${payload.captain}` : "",
     "------------------------------------------",
-    ...payload.items.map((i) => `${i.name}  x${i.qty}`),
+    ...payload.items.map((i) => `${i.name}  x${formatPrintQty(i.qty)}`),
     ...(payload.notes ? [`Note: ${payload.notes}`] : []),
     "------------------------------------------",
     "     Billing Counter Provisional Copy",
@@ -664,7 +670,7 @@ function buildFinalBillEscPosText(payload: FinalBillPayload): string {
       const qty = Number(item.qty) || 0;
       const rate = Number(item.price) || 0;
       const amount = qty * rate;
-      return `${item.name.slice(0, 14).padEnd(14)} ${String(qty).padStart(3)} ${rate.toFixed(2).padStart(7)} ${amount.toFixed(2).padStart(9)}`;
+      return `${item.name.slice(0, 14).padEnd(14)} ${formatPrintQty(qty).padStart(3)} ${rate.toFixed(2).padStart(7)} ${amount.toFixed(2).padStart(9)}`;
     }),
     "------------------------------------------",
     `SUBTOTAL:${`Rs.${payload.subtotal.toFixed(2)}`.padStart(29)}`,
@@ -694,7 +700,7 @@ export function buildFinalBillHtml(payload: FinalBillPayload): string {
     .map((item) => {
       const qty = Number(item.qty) || 0;
       const rate = Number(item.price) || 0;
-      return `<tr><td>${escapeHtml(item.name)}</td><td>${qty}</td><td>₹${rate.toFixed(2)}</td><td>₹${(qty * rate).toFixed(2)}</td></tr>`;
+      return `<tr><td>${escapeHtml(item.name)}</td><td>${escapeHtml(formatPrintQty(qty))}</td><td>₹${rate.toFixed(2)}</td><td>₹${(qty * rate).toFixed(2)}</td></tr>`;
     })
     .join("");
 

@@ -9,7 +9,7 @@ export async function editOrderItem(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         orderIds: [orderId],
-        editItem: { itemId, newQty: mode === 'cancel' ? 0 : currentQty - 1 },
+        editItem: { itemId, newQty: mode === 'cancel' ? 0 : Math.max(0, Math.round((currentQty - 1) * 1000) / 1000) },
         reason: 'Cancelled by staff',
       }),
     });

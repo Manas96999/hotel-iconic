@@ -172,7 +172,8 @@ export async function POST(req: Request) {
       const idx = items.findIndex((i: any) => i && !META_ITEM_IDS.has(String(i.id)) && String(i.id) === String(editItem.itemId));
       if (idx < 0) return fail('Item not found on this order (it may already have been changed). Refresh and try again.', 404);
       const oldQty = Number(items[idx].qty ?? items[idx].quantity ?? 1);
-      const newQty = Math.floor(Number(editItem.newQty));
+      const parsedNewQty = Number(editItem.newQty);
+      const newQty = Number.isFinite(parsedNewQty) ? Math.round(parsedNewQty * 1000) / 1000 : NaN;
       if (!Number.isFinite(newQty) || newQty < 0 || newQty >= oldQty) return fail('New quantity must be lower than the current quantity.', 400);
       const itemName = String(items[idx].name || '');
       if (newQty === 0) items.splice(idx, 1); else { items[idx].qty = newQty; if ('quantity' in items[idx]) items[idx].quantity = newQty; }

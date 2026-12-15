@@ -108,8 +108,11 @@ export async function POST(req: Request) {
         continue;
       }
 
-      const qty = parseInt(String(item.qty !== undefined ? item.qty : (item.quantity !== undefined ? item.quantity : 1)), 10);
-      if (isNaN(qty) || qty <= 0 || qty > 100) continue;
+      const rawQty = Number(item.qty !== undefined ? item.qty : (item.quantity !== undefined ? item.quantity : 1));
+      const qty = isStaff
+        ? (Number.isFinite(rawQty) ? Math.round(rawQty * 1000) / 1000 : NaN)
+        : parseInt(String(item.qty !== undefined ? item.qty : (item.quantity !== undefined ? item.quantity : 1)), 10);
+      if (!Number.isFinite(qty) || qty <= 0 || qty > 100) continue;
 
       const menuDbItem = menuItemsList.find((m) =>
         String(m.id) === String(item.id) ||
@@ -210,7 +213,7 @@ export async function POST(req: Request) {
       table_number: cleanTableNumber,
       status: initialStatus,
       items: JSON.stringify(validatedItems),
-      total_amount: totalAmount,
+      total_amount: Math.round(totalAmount * 100) / 100,
       order_number: orderNumber,
     };
     let insertRes = await withTimeout(
