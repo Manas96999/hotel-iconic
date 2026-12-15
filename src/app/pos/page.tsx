@@ -375,6 +375,7 @@ export default function PetpoojaPOSPage() {
         name: String(item.name || "Dish"),
         qty: Number(item.qty || 1),
         price: Number(item.price || 0),
+        note: item.note ? String(item.note).trim() : undefined,
       }));
 
     if (foodItems.length === 0) return;
@@ -776,14 +777,17 @@ export default function PetpoojaPOSPage() {
     captain: string,
     kotType: "normal" | "running" | "modified" = "normal",
   ) => {
-    const kotItems = (items || []).map((cartItem: any) => ({
-      name: String(cartItem.item?.name || cartItem.name || "Item"),
-      qty: Number(cartItem.qty ?? 1),
-      price: Number(cartItem.item?.price ?? cartItem.price ?? 0),
-      note: cartItem.note ? String(cartItem.note) : undefined,
-      oldQty: cartItem.oldQty !== undefined ? Number(cartItem.oldQty) : undefined,
-      modified: Boolean(cartItem.modified),
-    }));
+    const kotItems = (items || []).map((cartItem: any) => {
+      const resolvedNote = String(cartItem.item?.note || cartItem.note || "").trim();
+      return {
+        name: String(cartItem.item?.name || cartItem.name || "Item"),
+        qty: Number(cartItem.qty ?? 1),
+        price: Number(cartItem.item?.price ?? cartItem.price ?? 0),
+        note: resolvedNote || undefined,
+        oldQty: cartItem.oldQty !== undefined ? Number(cartItem.oldQty) : undefined,
+        modified: Boolean(cartItem.modified),
+      };
+    });
 
     await dispatchKitchenKotPrint(
       {
@@ -969,7 +973,8 @@ export default function PetpoojaPOSPage() {
       price: c.item.price,
       qty: c.qty,
       image: null,
-      ignore_discount: c.item.ignore_discount === true
+      ignore_discount: c.item.ignore_discount === true,
+      ...(c.item?.note && String(c.item.note).trim() ? { note: String(c.item.note).trim() } : {}),
     }));
 
     if (cookingNotes.trim()) {
@@ -1355,10 +1360,10 @@ export default function PetpoojaPOSPage() {
 
     const itemsRows = billItems.map((it) => `
       <tr>
-        <td style="padding: 3px 0; text-align: left; word-break: break-word;">${escapeHtml(it.name)}</td>
-        <td style="padding: 3px 0; text-align: center;">${escapeHtml(roundQty(Number(it.qty)))}</td>
-        <td style="padding: 3px 0; text-align: right;">${escapeHtml(it.price)}</td>
-        <td style="padding: 3px 0; text-align: right; font-weight: 600;">${roundMoney(Number(it.price) * Number(it.qty))}</td>
+        <td style="padding: 4px 0; text-align: left; font-weight: 700; word-break: break-word;">${escapeHtml(it.name)}</td>
+        <td style="padding: 4px 0; text-align: center; font-weight: 700;">${escapeHtml(roundQty(Number(it.qty)))}</td>
+        <td style="padding: 4px 0; text-align: right; font-weight: 700;">${escapeHtml(it.price)}</td>
+        <td style="padding: 4px 0; text-align: right; font-weight: 800;">${roundMoney(Number(it.price) * Number(it.qty))}</td>
       </tr>
     `).join('');
 
@@ -1388,33 +1393,34 @@ export default function PetpoojaPOSPage() {
             body {
               font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, monospace;
               color: #000;
+              font-weight: 700;
               width: 70mm;
               max-width: 100%;
               margin: 0 auto;
               padding: 2mm 2mm;
-              font-size: 12px;
-              line-height: 1.35;
+              font-size: 13px;
+              line-height: 1.38;
               overflow: hidden;
             }
             .text-center { text-align: center; }
             .text-right { text-align: right; }
             .text-left { text-align: left; }
-            .bold { font-weight: bold; }
-            .divider { border-bottom: 1px dashed #222; margin: 7px 0; }
-            .header-title { font-size: 17px; font-weight: 800; letter-spacing: 0.5px; margin: 0 0 3px 0; }
-            .header-sub { font-size: 10.5px; color: #333; margin: 1.5px 0; line-height: 1.25; }
-            .meta-grid { width: 100%; font-size: 11px; margin: 4px 0; }
-            .meta-grid td { padding: 1.5px 0; }
-            .items-table { width: 100%; max-width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 10.5px; margin: 3px 0; }
-            .items-table th { font-size: 10.5px; font-weight: bold; text-transform: uppercase; padding: 4px 0; border-top: 1px dashed #222; border-bottom: 1px dashed #222; }
+            .bold { font-weight: 900; }
+            .divider { border-bottom: 1.5px dashed #000; margin: 7px 0; }
+            .header-title { font-size: 18px; font-weight: 900; letter-spacing: 0.4px; margin: 0 0 3px 0; color: #000; }
+            .header-sub { font-size: 11px; font-weight: 700; color: #000; margin: 1.5px 0; line-height: 1.28; }
+            .meta-grid { width: 100%; font-size: 12px; font-weight: 700; color: #000; margin: 4px 0; }
+            .meta-grid td { padding: 2px 0; color: #000; }
+            .items-table { width: 100%; max-width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; font-weight: 700; color: #000; margin: 4px 0; }
+            .items-table th { font-size: 11.5px; font-weight: 900; text-transform: uppercase; padding: 4px 0; border-top: 1.5px dashed #000; border-bottom: 1.5px dashed #000; color: #000; }
             .items-table th, .items-table td { overflow-wrap: anywhere; }
             .items-table th:not(:first-child), .items-table td:not(:first-child) { white-space: nowrap; }
-            .calc-row, .total-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 2mm; width: 100%; padding: 1.5px 0; }
-            .calc-row { font-size: 11px; }
+            .calc-row, .total-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 2mm; width: 100%; padding: 2px 0; color: #000; }
+            .calc-row { font-size: 12px; font-weight: 700; }
             .calc-row > :last-child, .total-row > :last-child { text-align: right; white-space: nowrap; }
             .calc-row > :first-child, .total-row > :first-child { min-width: 0; overflow-wrap: anywhere; }
-            .total-row { font-size: 14px; font-weight: 900; padding: 3px 0; }
-            .footer-text { font-size: 11.5px; font-weight: bold; margin: 6px 0 2px 0; }
+            .total-row { font-size: 15.5px; font-weight: 900; padding: 4px 0; }
+            .footer-text { font-size: 12.5px; font-weight: 900; margin: 6px 0 2px 0; color: #000; }
           </style>
         </head>
         <body>
@@ -1425,13 +1431,13 @@ export default function PetpoojaPOSPage() {
             <div class="header-sub">Contact: ${escapeHtml(BRAND.phone)}</div>
           </div>
           <div class="divider"></div>
-          <div class="text-center bold" style="font-size: 12px; letter-spacing: 1.5px; margin: 2px 0;">TAX INVOICE</div>
+          <div class="text-center bold" style="font-size: 13px; letter-spacing: 1.5px; margin: 2px 0;">TAX INVOICE</div>
           <div class="divider"></div>
           <table class="meta-grid">
-            <tr><td class="text-left" style="color:#555; width:35%;">Date</td><td class="text-right">${formattedDate}</td></tr>
-            <tr><td class="text-left" style="color:#555;">Type</td><td class="text-right">${orderType}</td></tr>
-            <tr><td class="text-left" style="color:#555;">Location</td><td class="text-right bold">${escapeHtml(location)}</td></tr>
-            <tr><td class="text-left" style="color:#555;">Cashier / Captain</td><td class="text-right">${escapeHtml(selectedCaptain)}</td></tr>
+            <tr><td class="text-left" style="width:35%;">Date</td><td class="text-right bold">${formattedDate}</td></tr>
+            <tr><td class="text-left">Type</td><td class="text-right bold">${orderType}</td></tr>
+            <tr><td class="text-left">Location</td><td class="text-right bold">${escapeHtml(location)}</td></tr>
+            <tr><td class="text-left">Cashier / Captain</td><td class="text-right bold">${escapeHtml(selectedCaptain)}</td></tr>
           </table>
           <table class="items-table">
             <thead>
@@ -1446,17 +1452,17 @@ export default function PetpoojaPOSPage() {
           </table>
           <div class="divider"></div>
           <div class="calc-row"><span>Subtotal</span><span>₹${subTot}</span></div>
-          ${discAmt > 0 ? `<div class="calc-row" style="color:#16a34a; font-weight:bold;"><span>Discount</span><span>-₹${discAmt}</span></div>` : ''}
+          ${discAmt > 0 ? `<div class="calc-row" style="font-weight:900;"><span>Discount</span><span>-₹${discAmt}</span></div>` : ''}
           <div class="calc-row"><span>CGST (2.5%)</span><span>₹${cgst}</span></div>
           <div class="calc-row"><span>SGST (2.5%)</span><span>₹${sgst}</span></div>
           ${acAmt > 0 ? `<div class="calc-row"><span>${escapeHtml(billing.acLabel)}</span><span>₹${acAmt}</span></div>` : ''}
           ${scAmt > 0 ? `<div class="calc-row"><span>Service Charge (5%)</span><span>₹${scAmt}</span></div>` : ''}
-          ${Number(roundOff) !== 0 ? `<div class="calc-row" style="color:#666;"><span>Round Off</span><span>${roundOff}</span></div>` : ''}
+          ${Number(roundOff) !== 0 ? `<div class="calc-row"><span>Round Off</span><span>${roundOff}</span></div>` : ''}
           <div class="divider"></div>
           <div class="total-row"><span>GRAND TOTAL</span><span>₹${gTotal}</span></div>
           <div class="divider"></div>
-          ${payMethod ? `<div class="text-center bold" style="font-size: 12px; margin: 4px 0 2px 0; letter-spacing: 0.5px; border: 1px solid #222; padding: 2px 4px; border-radius: 4px;">${paidLabel}</div>` : ''}
-          <div class="text-center" style="font-size: 9.5px; color: #666; margin-bottom: 4px;">
+          ${payMethod ? `<div class="text-center bold" style="font-size: 13px; margin: 4px 0 2px 0; letter-spacing: 0.5px; border: 1.5px solid #000; padding: 3px 4px; border-radius: 4px;">${paidLabel}</div>` : ''}
+          <div class="text-center bold" style="font-size: 10.5px; color: #000; margin-bottom: 4px;">
             Taxes as applicable
           </div>
           <div class="text-center">

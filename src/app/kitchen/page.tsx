@@ -100,6 +100,7 @@ export default function KitchenDashboard() {
         name: String(i.name || 'Dish'),
         qty: Number(i.qty || 1),
         price: Number(i.price || 0),
+        note: i.note ? String(i.note).trim() : undefined,
       }));
 
     dispatchKitchenKotPrint(

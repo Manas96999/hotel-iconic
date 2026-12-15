@@ -131,16 +131,19 @@ export async function POST(req: Request) {
         const orderName = requestedName && isValidMenuNameChoice(menuDbItem.name, requestedName)
           ? requestedName
           : menuDbItem.name;
+        const itemNote = item.note ? sanitizeText(String(item.note)).slice(0, 120) : '';
         validatedItems.push({
           id: String(item.id),
           name: orderName,
           qty,
           image: menuDbItem.image_url,
           price: effectivePrice,
+          ...(itemNote ? { note: itemNote } : {}),
         });
       } else if (isStaff && item.name && item.price !== undefined) {
         // Authenticated staff may enter custom off-menu items
         const customPrice = Math.max(0, Number(item.price) || 0);
+        const itemNote = item.note ? sanitizeText(String(item.note)).slice(0, 120) : '';
         totalAmount += customPrice * qty;
         validatedItems.push({
           id: String(item.id),
@@ -148,6 +151,7 @@ export async function POST(req: Request) {
           qty,
           image: null,
           price: customPrice,
+          ...(itemNote ? { note: itemNote } : {}),
         });
       }
     }

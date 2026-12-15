@@ -331,71 +331,77 @@ export default function CashierDashboard() {
             body {
               font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, monospace;
               color: #000;
+              font-weight: 700;
               width: 76mm;
               max-width: 320px;
               margin: 0 auto;
               padding: 12px 8px;
-              font-size: 12px;
-              line-height: 1.35;
+              font-size: 13px;
+              line-height: 1.38;
             }
             .text-center { text-align: center; }
             .text-right { text-align: right; }
             .text-left { text-align: left; }
-            .bold { font-weight: bold; }
+            .bold { font-weight: 900; }
             .divider {
-              border-bottom: 1px dashed #222;
+              border-bottom: 1.5px dashed #000;
               margin: 7px 0;
             }
             .header-title {
-              font-size: 17px;
-              font-weight: 800;
-              letter-spacing: 0.5px;
+              font-size: 18px;
+              font-weight: 900;
+              letter-spacing: 0.4px;
               margin: 0 0 3px 0;
             }
             .header-sub {
-              font-size: 10.5px;
-              color: #333;
+              font-size: 11px;
+              font-weight: 700;
+              color: #000;
               margin: 1.5px 0;
-              line-height: 1.25;
+              line-height: 1.28;
             }
             .meta-grid {
               width: 100%;
-              font-size: 11px;
+              font-size: 12px;
+              font-weight: 700;
               margin: 4px 0;
             }
             .meta-grid td {
-              padding: 1.5px 0;
+              padding: 2px 0;
+              color: #000;
             }
             .items-table {
               width: 100%;
               border-collapse: collapse;
-              font-size: 11.5px;
-              margin: 3px 0;
+              font-size: 12px;
+              font-weight: 700;
+              margin: 4px 0;
             }
             .items-table th {
-              font-size: 10.5px;
-              font-weight: bold;
+              font-size: 11.5px;
+              font-weight: 900;
               text-transform: uppercase;
               padding: 4px 0;
-              border-top: 1px dashed #222;
-              border-bottom: 1px dashed #222;
+              border-top: 1.5px dashed #000;
+              border-bottom: 1.5px dashed #000;
             }
             .calc-row {
               display: flex;
               justify-content: space-between;
-              font-size: 11.5px;
-              padding: 1.5px 0;
+              font-size: 12px;
+              font-weight: 700;
+              padding: 2px 0;
             }
             .total-row {
               display: flex;
               justify-content: space-between;
-              font-size: 15px;
+              font-size: 15.5px;
               font-weight: 900;
-              padding: 3px 0;
+              padding: 4px 0;
             }
             .footer-text {
-              font-size: 11.5px;
-              font-weight: bold;
+              font-size: 12.5px;
+              font-weight: 900;
               margin: 6px 0 2px 0;
             }
             .powered-by {

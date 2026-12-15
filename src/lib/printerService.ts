@@ -477,15 +477,15 @@ export function buildKitchenKotHtml(payload: KotPayload): string {
         : item.name;
       const noteText = item.note ? escapeHtml(item.note) : "--";
       return `
-      <tr style="border-bottom:1px dashed #ccc;">
-        <td style="padding:5px 4px 3px 0; font-size:13px; font-weight:800; vertical-align:top;">${escapeHtml(label)}</td>
-        <td style="padding:5px 4px 3px 4px; font-size:11px; color:#333; vertical-align:top; text-align:left;">${noteText}</td>
+      <tr style="border-bottom:1px dashed #000;">
+        <td style="padding:5px 4px 3px 0; font-size:13.5px; font-weight:800; vertical-align:top;">${escapeHtml(label)}</td>
+        <td style="padding:5px 4px 3px 4px; font-size:12px; font-weight:700; color:#000; vertical-align:top; text-align:left;">${noteText}</td>
         <td style="padding:5px 0 3px 4px; font-size:14px; font-weight:900; vertical-align:top; text-align:right; white-space:nowrap;">${escapeHtml(formatPrintQty(item.qty))}</td>
       </tr>
       ${
         isMod && typeof item.oldQty === "number"
           ? `
-      <tr style="border-bottom:1px dashed #999;">
+      <tr style="border-bottom:1px dashed #000;">
         <td style="padding:2px 4px 6px 10px; font-size:11px; font-weight:700;">Change<br/>Quantity</td>
         <td style="padding:2px 4px 6px 4px; font-size:11px; font-weight:700;">Old<br/>${escapeHtml(formatPrintQty(item.oldQty))}</td>
         <td style="padding:2px 0 6px 4px; font-size:11px; font-weight:900; text-align:right;">New<br/>${escapeHtml(formatPrintQty(item.qty))}</td>
@@ -526,7 +526,7 @@ export function buildKitchenKotHtml(payload: KotPayload): string {
     <div class="center bold" style="font-size:14px; margin-top:2px;">KOT - ${escapeHtml(payload.orderNumber)}</div>
     <div class="center bold" style="font-size:12px; margin-top:2px;">${escapeHtml(orderType)}</div>
     <div class="center bold" style="font-size:14px; margin-top:2px;">${escapeHtml(tableNoLine)}</div>
-    ${kotType === "normal" ? `<div class="center" style="font-size:10px; color:#444; margin-top:2px;">${escapeHtml(BRAND.upperName)}${payload.captain ? ` • ${escapeHtml(payload.captain)}` : ""}</div>` : ""}
+    ${kotType === "normal" ? `<div class="center" style="font-size:11px; font-weight:700; color:#000; margin-top:2px;">${escapeHtml(BRAND.upperName)}${payload.captain ? ` • ${escapeHtml(payload.captain)}` : ""}</div>` : ""}
     <div class="divider"></div>
     <table>
       <thead>
@@ -598,15 +598,15 @@ export function buildBillingKotHtml(payload: KotPayload): string {
         : item.name;
       const noteText = item.note ? escapeHtml(item.note) : "--";
       return `
-      <tr style="border-bottom:1px dashed #ccc;">
-        <td style="padding:5px 4px 3px 0; font-size:13px; font-weight:800; vertical-align:top;">${escapeHtml(label)}</td>
-        <td style="padding:5px 4px 3px 4px; font-size:11px; color:#333; vertical-align:top;">${noteText}</td>
+      <tr style="border-bottom:1px dashed #000;">
+        <td style="padding:5px 4px 3px 0; font-size:13.5px; font-weight:800; vertical-align:top;">${escapeHtml(label)}</td>
+        <td style="padding:5px 4px 3px 4px; font-size:12px; font-weight:700; color:#000; vertical-align:top;">${noteText}</td>
         <td style="padding:5px 0 3px 4px; font-size:14px; font-weight:900; vertical-align:top; text-align:right; white-space:nowrap;">${escapeHtml(formatPrintQty(qty))}</td>
       </tr>
       ${
         isMod && typeof item.oldQty === "number"
           ? `
-      <tr style="border-bottom:1px dashed #999;">
+      <tr style="border-bottom:1px dashed #000;">
         <td style="padding:2px 4px 6px 10px; font-size:11px; font-weight:700;">Change<br/>Quantity</td>
         <td style="padding:2px 4px 6px 4px; font-size:11px; font-weight:700;">Old<br/>${escapeHtml(formatPrintQty(item.oldQty))}</td>
         <td style="padding:2px 0 6px 4px; font-size:11px; font-weight:900; text-align:right;">New<br/>${escapeHtml(formatPrintQty(qty))}</td>
@@ -706,13 +706,17 @@ function formatEscPosKotItems(items: KotLineItem[]): string[] {
     const baseName = isMod
       ? `${qtyNum <= 0 ? "[Cancelled]" : "[Modified]"} ${item.name}`
       : item.name;
-    const note = (item.note || "--").slice(0, 12);
+    const rawNote = String(item.note || "").trim();
+    const note = (rawNote || "--").slice(0, 12);
     const qtyStr = formatPrintQty(qtyNum);
     const namePart = baseName.slice(0, 22).padEnd(22);
     const notePart = note.padEnd(13);
     out.push(`${namePart} ${notePart} ${qtyStr.padStart(5)}`);
     if (baseName.length > 22) {
       out.push(`  ${baseName.slice(22, 60)}`);
+    }
+    if (rawNote.length > 12) {
+      out.push(`  Note: ${rawNote.slice(12, 80)}`);
     }
     if (isMod && typeof item.oldQty === "number") {
       out.push(`  Change        Old        New`);
@@ -782,7 +786,7 @@ export function buildBillingEscPosText(payload: KotPayload): string {
     "Item                   Special Note   Qty.",
     "------------------------------------------",
     ...formatEscPosKotItems(payload.items),
-    ...(payload.notes ? [`Note: ${payload.notes}`] : []),
+    ...(payload.notes ? ["------------------------------------------", `CHEF NOTE: ${payload.notes.toUpperCase()}`] : []),
     "------------------------------------------",
     centerLine("Billing Counter Copy"),
     "\n\n\n\n",
