@@ -8,6 +8,7 @@ import { loadBilling } from '@/lib/billingServer';
 import { businessDate, businessDayRange } from '@/lib/businessDay';
 import { consolidateOrders, ConsolidatedBill } from '@/lib/orderConsolidation';
 import { readAllExpenses, summarizeExpenses } from '@/lib/expensesServer';
+import { readShiftState, saveShiftState } from '@/lib/shiftState';
 
 
 const REPORTS_KEY = 'day_close_reports';
@@ -98,31 +99,33 @@ async function loadReports(): Promise<DayCloseReport[]> {
     }
   }
 
-  return reports.sort((a, b) => b.date.localeCompare(a.date));
+  return reports.sort((a, b) => String(b.closed_at || b.date).localeCompare(String(a.closed_at || a.date)));
 }
 
-async function replaceStoredReport(reportDate: string, report: DayCloseReport) {
+async function saveStoredReport(reportDate: string, report: DayCloseReport, replaceReportId?: string) {
   const sb = getSupabaseAdmin();
-  const rows = await fetchAllRows(() => sb
-    .from('orders')
-    .select('id, items')
-    .eq('status', 'daily_collection')
-    .order('id', { ascending: true }));
+  if (replaceReportId) {
+    const rows = await fetchAllRows(() => sb
+      .from('orders')
+      .select('id, items')
+      .eq('status', 'daily_collection')
+      .order('id', { ascending: true }));
 
-  const idsToDelete: number[] = [];
-  for (const row of rows) {
-    try {
-      const items = typeof row.items === 'string' ? JSON.parse(row.items) : row.items;
-      const stored = Array.isArray(items)
-        ? items.find((i: any) => i?.id === 'DAY_CLOSE_REPORT')?.report
-        : null;
-      if (stored?.date === reportDate) idsToDelete.push(Number(row.id));
-    } catch {}
-  }
+    const idsToDelete: number[] = [];
+    for (const row of rows) {
+      try {
+        const items = typeof row.items === 'string' ? JSON.parse(row.items) : row.items;
+        const stored = Array.isArray(items)
+          ? items.find((i: any) => i?.id === 'DAY_CLOSE_REPORT')?.report
+          : null;
+        if (stored?.id === replaceReportId) idsToDelete.push(Number(row.id));
+      } catch {}
+    }
 
-  if (idsToDelete.length > 0) {
-    const { error } = await sb.from('orders').delete().in('id', idsToDelete);
-    if (error) throw error;
+    if (idsToDelete.length > 0) {
+      const { error } = await sb.from('orders').delete().in('id', idsToDelete);
+      if (error) throw error;
+    }
   }
 
   const { error: insertError } = await sb.from('orders').insert({
@@ -209,12 +212,26 @@ export async function GET(req: Request) {
 
     const { searchParams } = new URL(req.url);
     const dayStartHour = (await loadBilling()).dayStartHour;
-    const dateParam = searchParams.get('date') || businessDate(new Date(), dayStartHour);
+    const todayBizDate = businessDate(new Date(), dayStartHour);
+    const dateParam = searchParams.get('date') || todayBizDate;
+    const requestedReportId = searchParams.get('reportId') || '';
 
-    const { start: startObj, end: endObj } = businessDayRange(dateParam, dayStartHour);
+    const shiftState = await readShiftState();
+    const { start: bizStartObj, end: endObj } = businessDayRange(dateParam, dayStartHour);
+    const shiftCutoff =
+      dateParam === todayBizDate && !requestedReportId && shiftState.active_shift_start
+        ? new Date(shiftState.active_shift_start)
+        : null;
+    const startObj =
+      shiftCutoff && Number.isFinite(shiftCutoff.getTime()) && shiftCutoff.getTime() > bizStartObj.getTime()
+        ? shiftCutoff
+        : bizStartObj;
+    const isFreshPostDayEndShift = Boolean(
+      dateParam === todayBizDate && !requestedReportId && shiftState.active_shift_start && startObj.getTime() === shiftCutoff?.getTime(),
+    );
 
     // Fetch window with buffer for orders placed right before midnight
-    const fetchStart = new Date(startObj.getTime() - 24 * 60 * 60 * 1000);
+    const fetchStart = new Date(bizStartObj.getTime() - 24 * 60 * 60 * 1000);
 
     let rawOrders: any[] = [];
     let ordersError: any = null;
@@ -261,10 +278,12 @@ export async function GET(req: Request) {
 
     const consolidatedBills = consolidateOrders(completedRows);
 
-    // Filter bills belonging to this specific local day (by settled_at or created_at)
+    // Filter bills belonging to this specific local day / active shift (strictly after Day-End cutoff if active)
     const dayBills = consolidatedBills.filter(b => {
       const time = new Date(b.settled_at || b.created_at);
-      return time >= startObj && time <= endObj;
+      return isFreshPostDayEndShift
+        ? time > startObj && time <= endObj
+        : time >= startObj && time <= endObj;
     });
     const dayBillOrderIds = new Set(dayBills.flatMap(b => b.order_ids.map(id => String(id))));
     const dayCompletedRows = completedRows.filter(row => dayBillOrderIds.has(String(row.id)));
@@ -374,10 +393,19 @@ export async function GET(req: Request) {
     // Check existing stored reports
     const allReports = await loadReports();
 
-    const closedReport = allReports.find(r => r.date === dateParam) || null;
-    const previousReport = allReports
-      .filter(r => r.date < dateParam)
-      .sort((a, b) => b.date.localeCompare(a.date))[0] || null;
+    const closedReport = requestedReportId
+      ? allReports.find(r => r.id === requestedReportId) || null
+      : isFreshPostDayEndShift
+        ? null
+        : allReports.find(r => r.date === dateParam) || null;
+    const previousReport = (
+      isFreshPostDayEndShift
+        ? allReports
+        : allReports.filter(r => r.date < dateParam && r.id !== closedReport?.id)
+    ).sort((a, b) => String(b.closed_at || b.date).localeCompare(String(a.closed_at || a.date)))[0] || null;
+    const carryForwardCash = isFreshPostDayEndShift
+      ? shiftState.carry_forward_cash
+      : Number(previousReport?.expected_cash ?? previousReport?.final_cash_balance ?? 0);
 
     let draft: any = null;
     try {
@@ -389,12 +417,21 @@ export async function GET(req: Request) {
     }
 
     const allExpenses = await readAllExpenses();
-    const dateExpenses = allExpenses.filter((e) => e.date === dateParam);
+    const dateExpenses = allExpenses.filter((e) => {
+      if (e.date !== dateParam) return false;
+      if (isFreshPostDayEndShift && shiftCutoff) {
+        return new Date(e.created_at).getTime() > shiftCutoff.getTime();
+      }
+      return true;
+    });
     const expenseSummary = summarizeExpenses(dateExpenses);
 
     return NextResponse.json({
       success: true,
       date: dateParam,
+      isFreshPostDayEndShift,
+      shiftState,
+      carryForwardCash,
       businessWindow: {
         date: dateParam,
         dayStartHour,
@@ -484,10 +521,15 @@ export async function POST(req: Request) {
         'coins': 0
       },
       notes = '',
-      manual_entry = false
+      manual_entry = false,
+      update_report_id,
+      start_fresh_day = true,
     } = body;
 
-    const reportDate = date || businessDate(new Date(), (await loadBilling()).dayStartHour);
+    const billingCfg = await loadBilling();
+    const todayBizDate = businessDate(new Date(), billingCfg.dayStartHour);
+    const reportDate = date || todayBizDate;
+    const currentShift = await readShiftState();
     const previousBalance = Number(previous_day_balance ?? opening_float);
     const expense = Number(cash_expense ?? cash_drops);
     const expected_cash =
@@ -503,11 +545,12 @@ export async function POST(req: Request) {
     if (variance > 0) status = 'OVERAGE';
     else if (variance < 0) status = 'SHORTAGE';
 
+    const closedAtIso = new Date().toISOString();
     const newReport: DayCloseReport = {
-      id: `Z-${reportDate.replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`,
+      id: update_report_id || `Z-${reportDate.replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`,
       date: reportDate,
-      shift_start: shift_start || new Date().toISOString(),
-      closed_at: new Date().toISOString(),
+      shift_start: shift_start || currentShift.active_shift_start || businessDayRange(reportDate, billingCfg.dayStartHour).start.toISOString(),
+      closed_at: closedAtIso,
       closed_by,
       opening_float: Number(opening_float),
       previous_day_balance: previousBalance,
@@ -538,12 +581,12 @@ export async function POST(req: Request) {
     };
 
     // Persist atomically (compare-and-swap). A Z-report is a financial record: if this fails we say so.
-    await replaceStoredReport(reportDate, newReport);
+    await saveStoredReport(reportDate, newReport, update_report_id ? String(update_report_id) : undefined);
 
     try {
       await updateState<{ list: DayCloseReport[] }, void>(REPORTS_KEY, () => ({ list: [] }), (v) => {
         if (!Array.isArray(v.list)) v.list = [];
-        const existingIndex = v.list.findIndex(r => r.date === reportDate);
+        const existingIndex = update_report_id ? v.list.findIndex(r => r.id === update_report_id) : -1;
         if (existingIndex >= 0) v.list[existingIndex] = newReport;
         else v.list.unshift(newReport);
       });
@@ -562,10 +605,24 @@ export async function POST(req: Request) {
       console.warn('[day-close] finalized report saved but draft cleanup failed:', (error as Error)?.message);
     }
 
+    // Whenever Day End is finalized for the current/latest business day, start a fresh ₹0 day
+    // immediately from this closing timestamp and carry forward Expected Cash in Drawer.
+    let nextShiftState = currentShift;
+    if (start_fresh_day !== false && reportDate >= todayBizDate) {
+      nextShiftState = {
+        active_shift_start: closedAtIso,
+        carry_forward_cash: Math.max(0, expected_cash),
+        last_closed_at: closedAtIso,
+        last_closed_report_id: newReport.id,
+      };
+      await saveShiftState(nextShiftState);
+    }
+
     return NextResponse.json({
       success: true,
-      message: 'End-of-Day Z-Report saved successfully',
-      report: newReport
+      message: 'Day closed and fresh shift started successfully',
+      report: newReport,
+      shiftState: nextShiftState,
     });
   } catch (err: any) {
     return NextResponse.json({ success: false, message: err.message }, { status: 500 });

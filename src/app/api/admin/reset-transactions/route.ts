@@ -5,7 +5,7 @@ import { isOwnerAuthorized } from '@/lib/ownerAuth';
 const CONFIRMATION = 'RESET_TRANSACTIONAL_DATA';
 // Only operational state that is safe to discard after a test-data reset. Keep invoice_counter:
 // its sequence is an accounting identifier and must remain monotonic across resets.
-const TRANSACTIONAL_STATE_KEYS = ['day_close_reports', 'day_close_drafts', 'audit_log', 'kitchen_alerts', 'waiter_calls'];
+const TRANSACTIONAL_STATE_KEYS = ['day_close_reports', 'day_close_drafts', 'active_shift_state', 'daily_expenses', 'audit_log', 'kitchen_alerts', 'waiter_calls'];
 
 function errorResponse(error: any, status = 500) {
   return NextResponse.json(

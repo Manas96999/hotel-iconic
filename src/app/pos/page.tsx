@@ -460,13 +460,26 @@ export default function PetpoojaPOSPage() {
   const fetchSettledOrders = async () => {
     try {
       const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0); // only today's settled bills (keeps the poll light)
-      const res = await fetch(`/api/orders?status=completed&limit=500&from=${encodeURIComponent(dayStart.toISOString())}`, { cache: 'no-store' });
+      let shiftCutoff: Date | null = null;
+      try {
+        const bRes = await fetch('/api/billing-settings', { cache: 'no-store' });
+        if (bRes.ok) {
+          const bJson = await bRes.json();
+          if (bJson?.shiftState?.active_shift_start) {
+            const parsed = new Date(bJson.shiftState.active_shift_start);
+            if (Number.isFinite(parsed.getTime())) shiftCutoff = parsed;
+          }
+        }
+      } catch {}
+      const effectiveFrom = shiftCutoff && shiftCutoff > dayStart ? shiftCutoff : dayStart;
+      const res = await fetch(`/api/orders?status=completed&limit=500&from=${encodeURIComponent(effectiveFrom.toISOString())}`, { cache: 'no-store' });
       if (res.ok) {
         const json = await res.json();
         if (json.success && Array.isArray(json.orders)) {
           const bySession = new Map<string, any>();
           for (const o of json.orders) {
             const fin = getSettledOrderFinancials(o);
+            if (shiftCutoff && new Date(fin.settledTime || o.created_at) <= shiftCutoff) continue;
             const sessionKey = fin.billSessionId
               ? `SESSION::${fin.billSessionId}`
               : `ORDER::${o.table_number}::${fin.grandTotal}::${new Date(fin.settledTime).toISOString().slice(0, 16)}`;

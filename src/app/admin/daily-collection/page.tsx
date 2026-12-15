@@ -55,19 +55,23 @@ export default function DailyCollectionPage() {
   const [physicalCash, setPhysicalCash] = useState(0);
   const [notes, setNotes] = useState('');
   const [selectedOrderCategory, setSelectedOrderCategory] = useState<string | null>(null);
+  const [viewingReportId, setViewingReportId] = useState<string>('');
 
   useEffect(() => {
     if (!date) setDate(businessDate(new Date(), dayStartHour));
   }, [date, dayStartHour]);
 
   useEffect(() => {
-    if (date) void loadCollection(date);
-  }, [date]);
+    if (date) void loadCollection(date, viewingReportId);
+  }, [date, viewingReportId]);
 
-  const loadCollection = async (selectedDate: string) => {
+  const loadCollection = async (selectedDate: string, reportId = '') => {
     setLoading(true);
     try {
-      const response = await fetch(`/api/admin/day-close?date=${encodeURIComponent(selectedDate)}`, { cache: 'no-store' });
+      const response = await fetch(
+        `/api/admin/day-close?date=${encodeURIComponent(selectedDate)}${reportId ? `&reportId=${encodeURIComponent(reportId)}` : ''}`,
+        { cache: 'no-store' },
+      );
       const result = await response.json();
       if (!response.ok || !result.success) throw new Error(result.message || 'Could not load daily collection');
       setData(result);
@@ -75,9 +79,10 @@ export default function DailyCollectionPage() {
       const report = result.closedReport;
       const savedEntry = report || result.draft;
       const prior = result.previousReport;
+      const carriedPrevCash = Number(result.carryForwardCash ?? prior?.expected_cash ?? prior?.final_cash_balance ?? 0);
       setManualEntry(savedEntry?.manual_entry === true);
       setAmounts({
-        previousBalance: Number(savedEntry?.previous_day_balance ?? savedEntry?.opening_float ?? prior?.physical_cash ?? prior?.final_cash_balance ?? 0),
+        previousBalance: Number(savedEntry?.previous_day_balance ?? savedEntry?.opening_float ?? carriedPrevCash),
         expense: Number(savedEntry?.cash_expense ?? savedEntry?.cash_drops ?? stats.loggedCashExpense ?? 0),
         withdrawal: Number(savedEntry?.cash_withdrawal ?? stats.loggedCashWithdrawal ?? 0),
         topUp: Number(savedEntry?.cash_top_up ?? 0),
@@ -171,12 +176,14 @@ export default function DailyCollectionPage() {
           manual_entry: manualEntry,
           order_summary: orderSummary,
           payment_details: { cash: effectiveCash, upi: effectiveUpi, card: amounts.card, other: effectiveOther },
+          ...(viewingReportId ? { update_report_id: viewingReportId, start_fresh_day: false } : { start_fresh_day: true }),
         }),
       });
       const result = await response.json();
       if (!response.ok || !result.success) throw new Error(result.message || 'Could not save daily collection');
-      toast.success(closedReport ? 'Daily collection updated' : 'Daily collection finalized and saved');
-      await loadCollection(date);
+      toast.success(viewingReportId ? 'Closed report updated' : 'Day closed & new day started fresh at ₹0!');
+      setViewingReportId('');
+      await loadCollection(date, '');
     } catch (error: any) {
       toast.error(error.message || 'Could not save daily collection');
     } finally {
@@ -245,16 +252,18 @@ export default function DailyCollectionPage() {
           <div className="flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm font-bold text-slate-700">
               <CalendarDays size={17} className="text-slate-400" />
-              <input type="date" value={date} onChange={e => setDate(e.target.value)} className="outline-none bg-transparent" />
+              <input type="date" value={date} onChange={e => { setViewingReportId(''); setDate(e.target.value); }} className="outline-none bg-transparent" />
             </label>
-            <button onClick={() => date && loadCollection(date)} disabled={loading || !date} className="flex items-center gap-2 px-3 py-2 rounded-xl border bg-white text-slate-700 font-bold text-sm disabled:opacity-50"><RefreshCw size={15} className={loading ? 'animate-spin' : ''} /> Refresh</button>
+            <button onClick={() => date && loadCollection(date, viewingReportId)} disabled={loading || !date} className="flex items-center gap-2 px-3 py-2 rounded-xl border bg-white text-slate-700 font-bold text-sm disabled:opacity-50"><RefreshCw size={15} className={loading ? 'animate-spin' : ''} /> Refresh</button>
             <button onClick={() => window.print()} className="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-900 text-white font-bold text-sm"><Printer size={15} /> Print</button>
           </div>
         </div>
 
-        {businessWindow && <div className="bg-blue-50 border border-blue-100 rounded-xl px-4 py-2.5 text-xs text-blue-900 flex flex-wrap gap-x-5 gap-y-1">
+        {businessWindow && <div className="bg-blue-50 border border-blue-100 rounded-xl px-4 py-2.5 text-xs text-blue-900 flex flex-wrap items-center gap-x-5 gap-y-1">
           <span><b>Business date:</b> {date}</span><span><b>Window:</b> {formatDateTime(businessWindow.start)} – {formatDateTime(businessWindow.end)}</span>
+          {data?.isFreshPostDayEndShift && <span className="text-emerald-800 font-bold">Fresh shift active (started after previous Day-End · Previous Expected Cash: {money(data?.carryForwardCash || 0)})</span>}
           {closedReport && <span className="text-emerald-800 font-bold">Saved {formatDateTime(closedReport.closed_at)} · {closedReport.status}</span>}
+          {viewingReportId && <button type="button" onClick={() => setViewingReportId('')} className="ml-auto px-2.5 py-1 rounded-lg bg-slate-900 text-white font-bold text-[11px]">← Back to Current Active Shift</button>}
           {!closedReport && data?.draft && <span className="text-blue-800 font-bold">Draft saved {formatDateTime(data.draft.updated_at)} · not finalized</span>}
         </div>}
 
@@ -349,7 +358,7 @@ export default function DailyCollectionPage() {
                     <div className="relative mt-1"><span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">₹</span><input type="number" min="0" step="0.01" value={amounts[key]} onChange={e => setAmount(key, e.target.value)} className="w-full rounded-xl border border-slate-200 pl-7 pr-3 py-3 font-mono font-bold" /></div>
                   </label>)}
                 </div>
-                <p className="text-[11px] text-slate-400 mt-3">Previous day balance is prefilled from the last finalized collection. Adjust it if the amount carried into the drawer differs.</p>
+                <p className="text-[11px] text-slate-400 mt-3">Previous day balance is prefilled with the previous Day-End Expected Cash in Drawer. Adjust it if the cash carried into the drawer differs.</p>
                 {((stats.loggedCashExpense || 0) > 0 || (stats.loggedCashWithdrawal || 0) > 0 || (stats.loggedUpiExpense || 0) > 0) && (
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-950">
                     <span>
@@ -407,7 +416,7 @@ export default function DailyCollectionPage() {
               <label className="block text-xs font-bold text-slate-600 mt-5">Shift / collection notes<textarea value={notes} onChange={e => setNotes(e.target.value)} rows={3} placeholder="Add cash handover notes, expenses or any reconciliation details…" className="mt-1 w-full rounded-xl border border-slate-200 p-3 text-sm font-normal" /></label>
               {closedReport && <div className="mt-4 flex gap-2 items-start rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900"><AlertTriangle size={16} className="shrink-0" /><span>This date already has a saved collection. Submitting will update that report with the figures shown.</span></div>}
             </div>
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"><div className="text-sm"><b>Ready to close?</b><p className="text-xs text-slate-500 mt-1">The report will be saved to Sales Report → Cash Drawer Z-Reports.</p></div><button onClick={saveCollection} disabled={saving || loading} className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black px-5 py-3 disabled:opacity-50">{saving ? <RefreshCw size={17} className="animate-spin" /> : closedReport ? <Save size={17} /> : <Check size={17} />}{saving ? 'Saving report…' : closedReport ? 'Update Daily Collection' : 'Save & Finalize Day-End'}</button></div>
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"><div className="text-sm"><b>Ready to close?</b><p className="text-xs text-slate-500 mt-1">Finalizing saves this Z-Report, resets Today&apos;s Dashboard &amp; POS Register to ₹0 for a fresh start, and carries forward Expected Cash ({money(expectedCash)}) as Previous Day Balance.</p></div><button onClick={saveCollection} disabled={saving || loading} className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black px-5 py-3 disabled:opacity-50">{saving ? <RefreshCw size={17} className="animate-spin" /> : viewingReportId ? <Save size={17} /> : <Check size={17} />}{saving ? 'Saving report…' : viewingReportId ? 'Update Saved Report' : 'Finalize & End Day (Start Fresh)'}</button></div>
           </div>}
 
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 print:hidden">
@@ -419,7 +428,7 @@ export default function DailyCollectionPage() {
             </div>
           </div>
 
-          {Array.isArray(data.allReports) && data.allReports.length > 0 && <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 print:hidden"><h2 className="font-black text-slate-900 mb-3">Recent Daily Collections</h2><div className="overflow-x-auto"><table className="w-full min-w-[700px] text-sm"><thead className="text-[10px] uppercase tracking-wider text-slate-500 bg-slate-50"><tr><th className="text-left p-2.5">Business Date</th><th className="text-right p-2.5">Bills</th><th className="text-right p-2.5">Gross Sales</th><th className="text-right p-2.5">Cash Count</th><th className="text-right p-2.5">Variance</th><th className="text-center p-2.5">Status</th></tr></thead><tbody>{data.allReports.slice(0, 8).map((report: any) => <tr key={report.id} className="border-t border-slate-100 hover:bg-slate-50 cursor-pointer" onClick={() => setDate(report.date)}><td className="p-2.5 font-bold">{report.date}{report.date === date && <span className="ml-2 text-[10px] text-amber-700">SELECTED</span>}</td><td className="p-2.5 text-right">{report.total_bills}</td><td className="p-2.5 text-right font-mono">{money(report.gross_sales)}</td><td className="p-2.5 text-right font-mono">{money(report.physical_cash)}</td><td className="p-2.5 text-right font-mono">{money(report.variance)}</td><td className="p-2.5 text-center"><span className={`text-[10px] rounded-full px-2 py-1 font-black ${report.status === 'BALANCED' ? 'bg-emerald-100 text-emerald-800' : report.status === 'OVERAGE' ? 'bg-blue-100 text-blue-800' : 'bg-rose-100 text-rose-800'}`}>{report.status}</span></td></tr>)}</tbody></table></div></section>}
+          {Array.isArray(data.allReports) && data.allReports.length > 0 && <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 print:hidden"><h2 className="font-black text-slate-900 mb-3">Recent Daily Collections</h2><div className="overflow-x-auto"><table className="w-full min-w-[700px] text-sm"><thead className="text-[10px] uppercase tracking-wider text-slate-500 bg-slate-50"><tr><th className="text-left p-2.5">Business Date</th><th className="text-right p-2.5">Bills</th><th className="text-right p-2.5">Gross Sales</th><th className="text-right p-2.5">Expected Cash</th><th className="text-right p-2.5">Cash Count</th><th className="text-right p-2.5">Variance</th><th className="text-center p-2.5">Status</th></tr></thead><tbody>{data.allReports.slice(0, 8).map((report: any) => <tr key={report.id} className="border-t border-slate-100 hover:bg-slate-50 cursor-pointer" onClick={() => { setDate(report.date); setViewingReportId(report.id); }}><td className="p-2.5 font-bold">{report.date}{report.id === viewingReportId && <span className="ml-2 text-[10px] text-amber-700">SELECTED</span>}<div className="text-[10px] text-slate-400 font-normal">{formatDateTime(report.closed_at)}</div></td><td className="p-2.5 text-right">{report.total_bills}</td><td className="p-2.5 text-right font-mono">{money(report.gross_sales)}</td><td className="p-2.5 text-right font-mono">{money(report.expected_cash)}</td><td className="p-2.5 text-right font-mono">{money(report.physical_cash)}</td><td className="p-2.5 text-right font-mono">{money(report.variance)}</td><td className="p-2.5 text-center"><span className={`text-[10px] rounded-full px-2 py-1 font-black ${report.status === 'BALANCED' ? 'bg-emerald-100 text-emerald-800' : report.status === 'OVERAGE' ? 'bg-blue-100 text-blue-800' : 'bg-rose-100 text-rose-800'}`}>{report.status}</span></td></tr>)}</tbody></table></div></section>}
         </> : <div className="bg-white rounded-2xl border p-10 text-center text-slate-500">No collection data found.</div>}
       </div>
       {selectedOrderCategory && <div className="fixed inset-0 z-[60] bg-slate-950/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 print:hidden" onClick={() => setSelectedOrderCategory(null)}>

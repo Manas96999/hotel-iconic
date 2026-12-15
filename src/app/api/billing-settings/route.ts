@@ -3,13 +3,15 @@ import { isOwnerAuthorized } from '@/lib/ownerAuth';
 import { updateState } from '@/lib/appState';
 import { BillingSettings, DEFAULT_BILLING, normalizeBilling } from '@/lib/billing';
 import { loadBilling } from '@/lib/billingServer';
+import { readShiftState } from '@/lib/shiftState';
 import { audit } from '@/lib/audit';
 
 const KEY = 'billing_settings';
 
-// Public: billing screens need the AC charge and day-start hour.
+// Public: billing screens need the AC charge, day-start hour, and latest shift cutoff.
 export async function GET() {
-  return NextResponse.json({ success: true, settings: await loadBilling() }, { headers: { 'Cache-Control': 'no-store' } });
+  const [settings, shiftState] = await Promise.all([loadBilling(), readShiftState()]);
+  return NextResponse.json({ success: true, settings, shiftState }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 export async function POST(req: Request) {

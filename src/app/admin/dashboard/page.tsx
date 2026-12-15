@@ -36,8 +36,16 @@ export default function Dashboard() {
     sevenDaysAgo.setHours(0, 0, 0, 0);
 
     let dayStartHour = 5;
-    try { const bj = await (await fetch('/api/billing-settings', { cache: 'no-store' })).json(); dayStartHour = bj?.settings?.dayStartHour ?? 5; } catch {}
-    const todayStart = currentBusinessDayStart(dayStartHour);
+    let activeShiftStart: string | null = null;
+    try {
+      const bj = await (await fetch('/api/billing-settings', { cache: 'no-store' })).json();
+      dayStartHour = bj?.settings?.dayStartHour ?? 5;
+      activeShiftStart = bj?.shiftState?.active_shift_start || null;
+    } catch {}
+    const bizStart = currentBusinessDayStart(dayStartHour);
+    const shiftStart = activeShiftStart ? new Date(activeShiftStart) : null;
+    const isFreshShift = Boolean(shiftStart && Number.isFinite(shiftStart.getTime()) && shiftStart.getTime() > bizStart.getTime());
+    const todayStart = isFreshShift ? shiftStart! : bizStart;
 
     const [ordersRes, paidRes] = await Promise.all([
       fetch(`/api/orders?status=completed,billing&limit=5000&from=${encodeURIComponent(sevenDaysAgo.toISOString())}`, { cache: 'no-store' }),
@@ -51,10 +59,10 @@ export default function Dashboard() {
       // Consolidate individual KOTs of same table session into single Bills
       const consolidatedBills = consolidateOrders(rawOrders).filter(b => new Date(b.settled_at || b.created_at) >= sevenDaysAgo);
 
-      // 1. Calculate Today's Stats based on payment/order time
+      // 1. Calculate Today's Stats based on payment/order time (and active Day-End cutoff if ended early)
       const todaysBills = consolidatedBills.filter(b => {
         const timeToCompare = new Date(b.settled_at || b.created_at);
-        return timeToCompare >= todayStart;
+        return isFreshShift ? timeToCompare > todayStart : timeToCompare >= todayStart;
       });
       
       let sales = 0;
