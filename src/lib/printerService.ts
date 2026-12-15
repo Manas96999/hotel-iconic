@@ -406,12 +406,6 @@ function formatTableLabel(tableNumber: string): string {
   return `TABLE ${clean}`;
 }
 
-function formatPrintQty(qty: unknown): string {
-  const n = Number(qty);
-  if (!Number.isFinite(n)) return "0";
-  return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
-}
-
 function formatTimestamp(ts?: string): string {
   const d = ts ? new Date(ts) : new Date();
   if (isNaN(d.getTime())) {
@@ -502,12 +496,12 @@ export function buildKitchenKotHtml(payload: KotPayload): string {
     <style>
       @page { margin: 0; size: 80mm auto; }
       @media print { .no-print { display: none !important; } }
-      body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace; width: 72mm; margin: 0 auto; padding: 10px; font-size: 13px; color: #000; }
+      body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace; width: 72mm; margin: 0 auto; padding: 10px; font-size: 13.5px; font-weight: 800; color: #000; }
       .center { text-align: center; }
-      .bold { font-weight: bold; }
+      .bold { font-weight: 900; }
       .divider { border-bottom: 1.5px dashed #000; margin: 7px 0; }
       table { width: 100%; border-collapse: collapse; }
-      th { font-size: 11px; font-weight: 800; text-align: left; padding: 4px 0; border-bottom: 1px dashed #000; }
+      th { font-size: 12px; font-weight: 900; text-align: left; padding: 4px 0; border-bottom: 1.5px dashed #000; }
     </style>
   </head>
   <body>
@@ -623,12 +617,12 @@ export function buildBillingKotHtml(payload: KotPayload): string {
     <style>
       @page { margin: 0; size: 80mm auto; }
       @media print { .no-print { display: none !important; } }
-      body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace; width: 72mm; margin: 0 auto; padding: 10px; font-size: 12px; color: #000; }
+      body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace; width: 72mm; margin: 0 auto; padding: 10px; font-size: 13.5px; font-weight: 800; color: #000; }
       .center { text-align: center; }
-      .bold { font-weight: bold; }
+      .bold { font-weight: 900; }
       .divider { border-bottom: 1.5px dashed #000; margin: 7px 0; }
       table { width: 100%; border-collapse: collapse; }
-      th { font-size: 11px; font-weight: 800; text-align: left; padding: 4px 0; border-bottom: 1px dashed #000; }
+      th { font-size: 12px; font-weight: 900; text-align: left; padding: 4px 0; border-bottom: 1.5px dashed #000; }
     </style>
   </head>
   <body>
@@ -739,7 +733,7 @@ export function buildKitchenEscPosText(payload: KotPayload): string {
         : "*** KITCHEN KOT ***";
 
   const lines = [
-    "\x1B\x40", // ESC @ initialize printer
+    "\x1B\x40\x1B\x45\x01", // ESC @ initialize printer + ESC E 1 bold/emphasized ON
     centerLine(headingTitle),
     ...(kotType === "modified" ? [centerLine(`On ${dateTimeStr}`)] : []),
     centerLine(dateTimeStr),
@@ -756,7 +750,7 @@ export function buildKitchenEscPosText(payload: KotPayload): string {
       : []),
     "------------------------------------------",
     centerLine("Kitchen Dispatch - No Prices"),
-    "\n\n\n\n",
+    "\n\n\n\n\x1B\x45\x00",
     "\x1D\x56\x00", // GS V 0 full paper cut
   ].filter((l) => l !== "");
   return lines.join("\n");
@@ -775,7 +769,7 @@ export function buildBillingEscPosText(payload: KotPayload): string {
         : "*** COUNTER KOT COPY ***";
 
   const lines = [
-    "\x1B\x40", // ESC @ initialize printer
+    "\x1B\x40\x1B\x45\x01", // ESC @ initialize printer + ESC E 1 bold/emphasized ON
     centerLine(headingTitle),
     ...(kotType === "modified" ? [centerLine(`On ${dateTimeStr}`)] : []),
     centerLine(dateTimeStr),
@@ -789,7 +783,7 @@ export function buildBillingEscPosText(payload: KotPayload): string {
     ...(payload.notes ? ["------------------------------------------", `CHEF NOTE: ${payload.notes.toUpperCase()}`] : []),
     "------------------------------------------",
     centerLine("Billing Counter Copy"),
-    "\n\n\n\n",
+    "\n\n\n\n\x1B\x45\x00",
     "\x1D\x56\x00", // GS V 0 full paper cut
   ].filter((l) => l !== "");
   return lines.join("\n");
