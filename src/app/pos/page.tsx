@@ -55,6 +55,25 @@ function escapeHtml(str: any): string {
 }
 
 function getSettledOrderFinancials(ord: any) {
+  if (ord?.isDuePaymentEvent) {
+    const amt = Math.round(Number(ord.paidAmount || 0));
+    return {
+      payMode: ord.payMode || "CASH",
+      settledTime: ord.settledTime || ord.created_at,
+      subtotal: amt,
+      discount: 0,
+      netSubtotal: amt,
+      gst: 0,
+      serviceCharge: 0,
+      acCharge: 0,
+      grandTotal: amt,
+      splitCash: undefined,
+      splitUpi: undefined,
+      invoiceNo: ord.invoiceNo,
+      billSessionId: ord.billSessionId,
+    };
+  }
+
   let itArr: any[] = [];
   try {
     itArr = typeof ord.items === 'string' ? JSON.parse(ord.items) : ord.items;
@@ -473,11 +492,24 @@ export default function PetpoojaPOSPage() {
         }
       } catch {}
       const effectiveFrom = shiftCutoff && shiftCutoff > dayStart ? shiftCutoff : dayStart;
-      const res = await fetch(`/api/orders?status=completed&limit=500&from=${encodeURIComponent(effectiveFrom.toISOString())}`, { cache: 'no-store' });
+      const isInRegisterWindow = (ts: string | null | undefined) => {
+        if (!ts) return false;
+        const ms = new Date(ts).getTime();
+        if (!Number.isFinite(ms)) return false;
+        return shiftCutoff && shiftCutoff > dayStart ? ms > shiftCutoff.getTime() : ms >= dayStart.getTime();
+      };
+
+      const [res, dueRes, paidRes] = await Promise.all([
+        fetch(`/api/orders?status=completed&limit=500&from=${encodeURIComponent(effectiveFrom.toISOString())}`, { cache: 'no-store' }),
+        fetch('/api/orders?status=due&limit=500', { cache: 'no-store' }),
+        fetch('/api/orders?status=paid&limit=500', { cache: 'no-store' }),
+      ]);
+
+      const bySession = new Map<string, any>();
+
       if (res.ok) {
         const json = await res.json();
         if (json.success && Array.isArray(json.orders)) {
-          const bySession = new Map<string, any>();
           for (const o of json.orders) {
             const fin = getSettledOrderFinancials(o);
             if (shiftCutoff && new Date(fin.settledTime || o.created_at) <= shiftCutoff) continue;
@@ -496,9 +528,84 @@ export default function PetpoojaPOSPage() {
               if (!existing.orderIds.includes(o.id)) existing.orderIds.push(o.id);
             }
           }
-          setSettledOrders(Array.from(bySession.values()));
         }
       }
+
+      const dueGroups = new Map<string, { meta: any; rows: any[] }>();
+      for (const r of [dueRes, paidRes]) {
+        if (!r.ok) continue;
+        const json = await r.json().catch(() => null);
+        if (!json?.success || !Array.isArray(json.orders)) continue;
+        for (const o of json.orders) {
+          let itArr: any[] = [];
+          try { itArr = typeof o.items === 'string' ? JSON.parse(o.items) : o.items; } catch {}
+          if (!Array.isArray(itArr)) itArr = [];
+          const dueMeta = itArr.find((i: any) => i && i.id === 'DUE_PAYMENT');
+          if (!dueMeta) {
+            if (o.status === 'paid') {
+              const fin = getSettledOrderFinancials(o);
+              if (!isInRegisterWindow(fin.settledTime || o.created_at)) continue;
+              const sessionKey = fin.billSessionId
+                ? `SESSION::${fin.billSessionId}`
+                : `ORDER::${o.table_number}::${fin.grandTotal}::${new Date(fin.settledTime).toISOString().slice(0, 16)}`;
+              const existing = bySession.get(sessionKey);
+              if (!existing) {
+                bySession.set(sessionKey, { ...o, allOrders: [o], orderIds: [o.id] });
+              } else {
+                existing.allOrders.push(o);
+                if (!existing.orderIds.includes(o.id)) existing.orderIds.push(o.id);
+              }
+            }
+            continue;
+          }
+          const dueKey = String(dueMeta.due_id || `${dueMeta.table || o.table_number}_${dueMeta.created_at || o.id}`);
+          const grp = dueGroups.get(dueKey);
+          if (!grp) dueGroups.set(dueKey, { meta: dueMeta, rows: [o] });
+          else grp.rows.push(o);
+        }
+      }
+
+      for (const [dueKey, grp] of dueGroups.entries()) {
+        const firstRow = grp.rows[0];
+        const meta = grp.meta;
+        const rawPayments = Array.isArray(meta.payments) && meta.payments.length > 0
+          ? meta.payments
+          : (Number(meta.amount ?? 0) <= 0 && meta.paid_on
+              ? [{ amount: Number(meta.total_amount || meta.paid_amount || 0), method: 'CASH', created_at: meta.paid_on }]
+              : []);
+        rawPayments.forEach((p: any, idx: number) => {
+          const paidAmt = Math.round(Number(p?.amount || 0));
+          if (paidAmt <= 0 || !isInRegisterWindow(p?.created_at)) return;
+          const isClearedEvent = (Number(meta.amount ?? 0) <= 0 || firstRow.status === 'paid') && idx === rawPayments.length - 1;
+          bySession.set(`DUE_EVENT::${dueKey}::${idx}`, {
+            ...firstRow,
+            id: `DUE-${dueKey}-${idx}`,
+            order_number: firstRow.order_number || firstRow.id,
+            isDuePaymentEvent: true,
+            dueEventType: isClearedEvent ? 'cleared' : 'partial',
+            dueCustomerName: String(meta.name || '').trim(),
+            dueBillTotal: Number(meta.total_amount || meta.amount || paidAmt),
+            dueBalanceRemaining: Math.max(0, Number(meta.amount || 0)),
+            dueSubtotal: Number(meta.subtotal || 0),
+            dueDiscount: Number(meta.discount || 0),
+            dueGst: Number(meta.gst || 0),
+            dueServiceCharge: Number(meta.service_charge || 0),
+            paidAmount: paidAmt,
+            payMode: String(p?.method || 'CASH').toUpperCase(),
+            settledTime: p.created_at,
+            table_number: String(meta.table || firstRow.table_number || ''),
+            allOrders: grp.rows,
+            orderIds: grp.rows.map((row: any) => row.id),
+          });
+        });
+      }
+
+      const sorted = Array.from(bySession.values()).sort((a, b) => {
+        const ta = new Date(getSettledOrderFinancials(a).settledTime || a.created_at).getTime();
+        const tb = new Date(getSettledOrderFinancials(b).settledTime || b.created_at).getTime();
+        return tb - ta;
+      });
+      setSettledOrders(sorted);
     } catch {}
   };
 
@@ -1246,6 +1353,7 @@ export default function PetpoojaPOSPage() {
       setSelectedTable(null);
       resetCart();
       fetchOrders();
+      fetchSettledOrders();
     } catch (error: any) {
       toast.error(error.message || 'Could not record due');
     }
@@ -3559,20 +3667,53 @@ export default function PetpoojaPOSPage() {
 
                         return (
                           <tr key={ord.id} className="hover:bg-gray-50 transition">
-                            <td className="p-2.5 font-mono font-bold text-gray-900">#{ord.order_number || ord.id}</td>
+                            <td className="p-2.5 font-mono font-bold text-gray-900">
+                              #{ord.order_number || ord.id}
+                              {ord.isDuePaymentEvent && (
+                                <div className="mt-0.5">
+                                  <span className={`inline-block px-1.5 py-0.5 rounded font-sans font-bold text-[9px] uppercase ${
+                                    ord.dueEventType === 'cleared'
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-amber-100 text-amber-800'
+                                  }`}>
+                                    {ord.dueEventType === 'cleared' ? 'Due Payment Cleared' : 'Due Advance'}
+                                  </span>
+                                </div>
+                              )}
+                            </td>
                             <td className="p-2.5 font-medium text-gray-800">
                               {String(ord.table_number || '').match(/^(Swiggy|Zomato|Takeaway)/i) ? ord.table_number : formatPosTableLabel(ord.table_number, getSectionNameForTable(ord.table_number, sections))}
+                              {ord.isDuePaymentEvent && ord.dueCustomerName && (
+                                <div className="text-[10px] text-gray-500 font-semibold">{ord.dueCustomerName}</div>
+                              )}
                             </td>
                             <td className="p-2.5 text-gray-500 font-mono">{timeStr}</td>
                             <td className="p-2.5">
                               <span className="font-mono font-black text-gray-900 text-sm">₹{fin.grandTotal}</span>
-                              <div className="text-[10px] text-gray-500">Net Food: ₹{fin.netSubtotal}</div>
+                              <div className="text-[10px] text-gray-500">
+                                {ord.isDuePaymentEvent
+                                  ? (ord.dueEventType === 'cleared'
+                                      ? `Bill Total: ₹${ord.dueBillTotal}`
+                                      : `Bill: ₹${ord.dueBillTotal} • Due: ₹${ord.dueBalanceRemaining}`)
+                                  : `Net Food: ₹${fin.netSubtotal}`}
+                              </div>
                             </td>
                             <td className="p-2.5">
-                              <span className="font-mono font-bold text-amber-700">₹{fin.gst + fin.serviceCharge}</span>
-                              <div className="text-[9px] text-gray-400">
-                                GST: ₹{fin.gst} {fin.serviceCharge > 0 ? `• SC: ₹${fin.serviceCharge}` : ''}
-                              </div>
+                              {ord.isDuePaymentEvent ? (
+                                <>
+                                  <span className="font-mono font-bold text-gray-400">—</span>
+                                  <div className="text-[9px] text-gray-400">
+                                    {ord.dueEventType === 'cleared' ? 'Due Settlement' : 'Partial Due Paid'}
+                                  </div>
+                                </>
+                              ) : (
+                                <>
+                                  <span className="font-mono font-bold text-amber-700">₹{fin.gst + fin.serviceCharge}</span>
+                                  <div className="text-[9px] text-gray-400">
+                                    GST: ₹{fin.gst} {fin.serviceCharge > 0 ? `• SC: ₹${fin.serviceCharge}` : ''}
+                                  </div>
+                                </>
+                              )}
                             </td>
                             <td className="p-2.5">
                               <span className={`px-2 py-0.5 rounded font-bold text-[10px] ${
@@ -3582,6 +3723,26 @@ export default function PetpoojaPOSPage() {
                               </span>
                             </td>
                             <td className="p-2.5 text-right space-x-1.5 whitespace-nowrap">
+                              {ord.isDuePaymentEvent ? (
+                                <button
+                                  onClick={() => {
+                                    printOfficialInvoice(
+                                      ord.table_number,
+                                      ord.allOrders || [ord],
+                                      ord.dueSubtotal || ord.dueBillTotal,
+                                      ord.dueDiscount || 0,
+                                      ord.dueGst || 0,
+                                      ord.dueServiceCharge || 0,
+                                      ord.dueBillTotal,
+                                      fin.payMode
+                                    );
+                                  }}
+                                  className="px-2 py-1 bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold rounded-lg text-[10px] inline-flex items-center gap-1 shadow-2xs"
+                                >
+                                  <Printer size={12} /> Reprint
+                                </button>
+                              ) : (
+                                <>
                               <button
                                 onClick={() => openEditSettledBillModal(ord)}
                                 className="px-2 py-1 bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold rounded-lg text-[10px] inline-flex items-center gap-1 shadow-2xs"
@@ -3632,6 +3793,8 @@ export default function PetpoojaPOSPage() {
                               >
                                 Delete
                               </button>
+                                </>
+                              )}
                             </td>
                           </tr>
                         );

@@ -4,6 +4,7 @@ import { isStaffAuthorized } from '@/lib/staffAuth';
 import { isOwnerAuthorized, isPosAuthorized } from '@/lib/ownerAuth';
 import { loadBilling } from '@/lib/billingServer';
 import { acAmount } from '@/lib/billing';
+import { broadcastPing } from '@/lib/live';
 
 type DueMeta = {
   id: 'DUE_PAYMENT';
@@ -192,6 +193,7 @@ export async function POST(req: Request) {
         const { error: metaError } = await sb.from('orders').update({ status: 'paid', items: JSON.stringify(items) }).eq('id', dueRow.id);
         if (metaError) throw metaError;
       }
+      broadcastPing('orders');
       return NextResponse.json({ success: true, paid_amount: remaining, payment_method: paymentMethod, paid_on: paidOn });
     }
 
@@ -261,6 +263,7 @@ export async function POST(req: Request) {
       if (error) throw error;
     }
 
+    broadcastPing('orders');
     return NextResponse.json({ success: true, totalAmount, paidAmount, balanceDue: totalAmount - paidAmount });
   } catch (error: any) {
     console.error('Due payments POST failed:', error);
