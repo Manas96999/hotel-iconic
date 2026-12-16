@@ -1584,7 +1584,6 @@ export default function PetpoojaPOSPage() {
           </div>
           <div class="text-center">
             <div class="footer-text">Thank you! Please visit again!</div>
-            <div style="font-size: 9.5px; color: #666;">powered by Bliss POS (Petpooja Edition)</div>
           </div>
           <script>
             window.onload = function() {

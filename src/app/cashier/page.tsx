@@ -545,7 +545,6 @@ export default function CashierDashboard() {
           <!-- Footer -->
           <div class="text-center">
             <div class="footer-text">Thank you! Please visit again!</div>
-            <div class="powered-by">powered by Bliss POS</div>
           </div>
 
           <script>
