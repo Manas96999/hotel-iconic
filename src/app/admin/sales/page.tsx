@@ -5,7 +5,7 @@ import React, { useEffect, useState } from "react";
 import { Download, Calendar, Search, Filter, Moon, Receipt, Printer, AlertTriangle, CheckCircle2, ShieldAlert, FileText, ChevronRight, Calculator, X, RefreshCw } from "lucide-react";
 import toast from "react-hot-toast";
 import { useBilling } from "@/lib/useBilling";
-import { DEFAULT_TABLE_SECTIONS, formatPosTableLabel, getSectionNameForTable } from "@/lib/tableConfig";
+import { DEFAULT_TABLE_SECTIONS, formatPosTableLabel, getSectionNameForTable, TableSection } from "@/lib/tableConfig";
 import { businessDate } from "@/lib/businessDay";
 import { consolidateOrders, ConsolidatedBill } from "@/lib/orderConsolidation";
 
@@ -19,6 +19,9 @@ function toLocalDateString(d: Date): string {
 export default function SalesReport() {
   const [orders, setOrders] = useState<ConsolidatedBill[]>([]);
   const [loading, setLoading] = useState(true);
+  const [sections, setSections] = useState<TableSection[]>(DEFAULT_TABLE_SECTIONS);
+  const formatTable = (t: string) =>
+    t.match(/^(Swiggy|Zomato|Takeaway)/i) ? t : formatPosTableLabel(t, getSectionNameForTable(t, sections));
 
   // Sub-tabs: 'orders' | 'zreports'
   const [salesTab, setSalesTab] = useState<'orders' | 'zreports'>('orders');
@@ -290,14 +293,19 @@ export default function SalesReport() {
     let consolidatedData: ConsolidatedBill[] | null = null;
     let error: any = null;
     try {
-      const [salesRes, paidRes] = await Promise.all([
+      const [salesRes, paidRes, billingRes] = await Promise.all([
         fetch(`/api/orders?status=completed&limit=5000&from=${encodeURIComponent(startObj.toISOString())}&to=${encodeURIComponent(endObj.toISOString())}`, { cache: 'no-store' }),
         fetch('/api/orders?status=paid&limit=5000', { cache: 'no-store' }),
+        fetch('/api/billing-settings', { cache: 'no-store' }).catch(() => null),
       ]);
-      const [salesJson, paidJson] = await Promise.all([
+      const [salesJson, paidJson, billingJson] = await Promise.all([
         salesRes.ok ? salesRes.json() : null,
         paidRes.ok ? paidRes.json() : null,
+        billingRes && billingRes.ok ? billingRes.json().catch(() => null) : null,
       ]);
+      if (Array.isArray(billingJson?.tableSections) && billingJson.tableSections.length > 0) {
+        setSections(billingJson.tableSections);
+      }
       if (salesJson?.success && paidJson?.success) {
         const inRangePaidBills = consolidateOrders(paidJson.orders || []).filter(bill => {
           const paidAt = new Date(bill.settled_at || bill.created_at).getTime();
@@ -373,7 +381,7 @@ export default function SalesReport() {
       const cgst = (netFood * 0.025).toFixed(2);
       const sgst = (netFood * 0.025).toFixed(2);
 
-      csvContent += `"${o.id}","${o.table_number}","${o.kot_count}","${o.payment_method}","${paidStr}","${orderStr}","${o.subtotal}","${o.discount || 0}","${netFood}","${o.gst}","${cgst}","${sgst}","${o.service_charge}","${o.grand_total}","${o.status}","${itemsStr}"\n`;
+      csvContent += `"${o.id}","${formatTable(o.table_number)}","${o.kot_count}","${o.payment_method}","${paidStr}","${orderStr}","${o.subtotal}","${o.discount || 0}","${netFood}","${o.gst}","${cgst}","${sgst}","${o.service_charge}","${o.grand_total}","${o.status}","${itemsStr}"\n`;
     });
     
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -593,7 +601,7 @@ export default function SalesReport() {
                               )}
                             </td>
                             <td className="p-4 text-gray-500 font-mono text-xs">#{o.id}</td>
-                            <td className="p-4 font-bold">{o.table_number.match(/^(Swiggy|Zomato|Takeaway)/i) ? o.table_number : formatPosTableLabel(o.table_number, getSectionNameForTable(o.table_number, DEFAULT_TABLE_SECTIONS))}</td>
+                            <td className="p-4 font-bold">{formatTable(o.table_number)}</td>
                             <td className="p-4">
                               <span className="text-xs font-bold text-gray-700 bg-gray-100 px-2 py-0.5 rounded-md">
                                 {o.kot_count} {o.kot_count === 1 ? 'KOT' : 'KOTs'}

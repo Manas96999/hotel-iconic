@@ -5,6 +5,7 @@ import { AlertTriangle, ArrowLeft, ArrowRight, Banknote, CalendarDays, Check, Ch
 import toast from "react-hot-toast";
 import { useBilling } from "@/lib/useBilling";
 import { businessDate } from "@/lib/businessDay";
+import { DEFAULT_TABLE_SECTIONS, formatPosTableLabel, getSectionNameForTable, TableSection } from "@/lib/tableConfig";
 
 type OrderBucket = { count: number; amount: number };
 type OrderSummary = Record<string, OrderBucket>;
@@ -43,6 +44,7 @@ export default function DailyCollectionPage() {
   const [saving, setSaving] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
   const [data, setData] = useState<any>(null);
+  const [sections, setSections] = useState<TableSection[]>(DEFAULT_TABLE_SECTIONS);
   const [manualEntry, setManualEntry] = useState(false);
   const [amounts, setAmounts] = useState<Amounts>({
     previousBalance: 0, expense: 0, withdrawal: 0, topUp: 0, salesReturn: 0,
@@ -68,11 +70,20 @@ export default function DailyCollectionPage() {
   const loadCollection = async (selectedDate: string, reportId = '') => {
     setLoading(true);
     try {
-      const response = await fetch(
-        `/api/admin/day-close?date=${encodeURIComponent(selectedDate)}${reportId ? `&reportId=${encodeURIComponent(reportId)}` : ''}`,
-        { cache: 'no-store' },
-      );
-      const result = await response.json();
+      const [response, billingRes] = await Promise.all([
+        fetch(
+          `/api/admin/day-close?date=${encodeURIComponent(selectedDate)}${reportId ? `&reportId=${encodeURIComponent(reportId)}` : ''}`,
+          { cache: 'no-store' },
+        ),
+        fetch('/api/billing-settings', { cache: 'no-store' }).catch(() => null),
+      ]);
+      const [result, billingJson] = await Promise.all([
+        response.json(),
+        billingRes && billingRes.ok ? billingRes.json().catch(() => null) : null,
+      ]);
+      if (Array.isArray(billingJson?.tableSections) && billingJson.tableSections.length > 0) {
+        setSections(billingJson.tableSections);
+      }
       if (!response.ok || !result.success) throw new Error(result.message || 'Could not load daily collection');
       setData(result);
       const stats: CollectionStats = result.liveStats || EMPTY_STATS;
@@ -435,7 +446,7 @@ export default function DailyCollectionPage() {
         <div className="bg-white w-full max-w-4xl max-h-[88vh] rounded-2xl shadow-2xl overflow-hidden flex flex-col" onClick={e => e.stopPropagation()}>
           <div className="flex items-center justify-between px-5 py-4 border-b"><div><h2 className="font-black text-slate-900">{ORDER_CATEGORIES.find(([key]) => key === selectedOrderCategory)?.[1] || 'Order Details'}</h2><p className="text-xs text-slate-500 mt-1">{(data?.liveStats?.orderDetails?.[selectedOrderCategory] || []).length} records · {date}</p></div><button onClick={() => setSelectedOrderCategory(null)} className="p-2 rounded-lg hover:bg-slate-100"><X size={18} /></button></div>
           <div className="overflow-auto"><table className="w-full min-w-[700px] text-sm"><thead className="sticky top-0 bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500"><tr><th className="text-left p-3">Order / Invoice</th><th className="text-left p-3">Table / Channel</th><th className="text-left p-3">Time</th><th className="text-left p-3">Payment</th><th className="text-left p-3">Status</th><th className="text-right p-3">Amount</th></tr></thead><tbody>
-            {(data?.liveStats?.orderDetails?.[selectedOrderCategory] || []).map((row: any) => <tr key={`${selectedOrderCategory}-${row.id}`} className="border-t border-slate-100"><td className="p-3 font-mono font-bold">{row.order_number}</td><td className="p-3">{row.table_number || '—'}</td><td className="p-3">{formatDateTime(row.created_at)}</td><td className="p-3">{row.payment_method || '—'}</td><td className="p-3 capitalize">{String(row.status || '').replace('_', ' ')}</td><td className="p-3 text-right font-mono font-bold">{money(row.total_amount)}</td></tr>)}
+            {(data?.liveStats?.orderDetails?.[selectedOrderCategory] || []).map((row: any) => <tr key={`${selectedOrderCategory}-${row.id}`} className="border-t border-slate-100"><td className="p-3 font-mono font-bold">{row.order_number}</td><td className="p-3">{row.table_number ? (String(row.table_number).match(/^(Swiggy|Zomato|Takeaway)/i) ? row.table_number : formatPosTableLabel(String(row.table_number), getSectionNameForTable(String(row.table_number), sections))) : '—'}</td><td className="p-3">{formatDateTime(row.created_at)}</td><td className="p-3">{row.payment_method || '—'}</td><td className="p-3 capitalize">{String(row.status || '').replace('_', ' ')}</td><td className="p-3 text-right font-mono font-bold">{money(row.total_amount)}</td></tr>)}
             {(data?.liveStats?.orderDetails?.[selectedOrderCategory] || []).length === 0 && <tr><td colSpan={6} className="p-10 text-center text-slate-400">No records for this category on this business date.</td></tr>}
           </tbody></table></div>
         </div>
