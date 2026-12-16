@@ -623,6 +623,19 @@ export default function SalesReport() {
                               {o.payment_method === 'CASH' && <span className="bg-green-100 text-green-700 px-2 py-1 rounded text-xs font-bold uppercase tracking-wider">💵 CASH</span>}
                               {o.payment_method === 'SWIGGY' && <span className="bg-orange-100 text-orange-700 px-2 py-1 rounded text-xs font-bold uppercase tracking-wider">🟠 Swiggy</span>}
                               {o.payment_method === 'ZOMATO' && <span className="bg-red-100 text-red-700 px-2 py-1 rounded text-xs font-bold uppercase tracking-wider">🔴 Zomato</span>}
+                              {o.payment_method === 'SPLIT' && (
+                                <div className="space-y-0.5">
+                                  <span className="inline-block bg-blue-100 text-blue-700 px-2 py-1 rounded text-xs font-bold uppercase tracking-wider">🔀 SPLIT</span>
+                                  {(typeof o.split_cash === 'number' || typeof o.split_upi === 'number') && (
+                                    <div className="text-[10px] text-gray-500 font-semibold">
+                                      Cash ₹{o.split_cash ?? Math.round(o.grand_total / 2)} • UPI ₹{o.split_upi ?? (o.grand_total - (o.split_cash ?? Math.round(o.grand_total / 2)))}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                              {o.payment_method && !['UPI', 'CASH', 'SWIGGY', 'ZOMATO', 'SPLIT', 'UNKNOWN'].includes(o.payment_method) && (
+                                <span className="bg-gray-100 text-gray-700 px-2 py-1 rounded text-xs font-bold uppercase tracking-wider">{o.payment_method}</span>
+                              )}
                               {(o.payment_method === 'UNKNOWN' || !o.payment_method) && <span className="text-gray-400 text-xs font-bold">-</span>}
                             </td>
                             <td className="p-4">
