@@ -608,7 +608,7 @@ export async function POST(req: Request) {
     // Whenever Day End is finalized for the current/latest business day, start a fresh ₹0 day
     // immediately from this closing timestamp and carry forward Expected Cash in Drawer.
     let nextShiftState = currentShift;
-    if (start_fresh_day !== false && reportDate >= todayBizDate) {
+    if (start_fresh_day !== false && (!update_report_id || reportDate >= todayBizDate)) {
       nextShiftState = {
         active_shift_start: closedAtIso,
         carry_forward_cash: Math.max(0, expected_cash),
