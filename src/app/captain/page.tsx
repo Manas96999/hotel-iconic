@@ -625,10 +625,13 @@ export default function CaptainPortal() {
         String(item.short_code_2 || "").toLowerCase() === normalizedSearch
       )
     : undefined;
+  const collapseRepeats = (s: string) => s.replace(/(.)\1+/g, '$1');
   const filteredMenuItems = menuItems.filter(item => {
     const matchesCategory = activeCategory === "ALL" || item.category === activeCategory;
+    const itemNameLower = String(item.name || "").toLowerCase();
     const matchesSearch = !normalizedSearch ||
-      item.name.toLowerCase().includes(normalizedSearch) ||
+      itemNameLower.includes(normalizedSearch) ||
+      collapseRepeats(itemNameLower).includes(collapseRepeats(normalizedSearch)) ||
       String(item.short_code || "").toLowerCase().includes(normalizedSearch) ||
       String(item.short_code_2 || "").toLowerCase().includes(normalizedSearch);
     const matchesVeg = vegFilter === "ALL" 
@@ -1186,13 +1189,13 @@ export default function CaptainPortal() {
                     </button>
                   </div>
                 ) : (
-                  filteredMenuItems.map(item => {
+                  filteredMenuItems.map((item, idx) => {
                   const qtyInCart = cart[item._cartKey || String(item.id)]?.qty || 0;
                   const nameChoices = getMenuNameChoices(item.name);
 
                   return (
                     <div
-                      key={item._cartKey || item.id}
+                      key={`${item._cartKey || item.id}-${idx}`}
                       className={`p-3 rounded-xl border flex items-center justify-between transition-all ${
                         qtyInCart > 0
                           ? "bg-amber-50/60 border-[#A18D6D] ring-1 ring-[#A18D6D]"
