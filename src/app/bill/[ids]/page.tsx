@@ -256,7 +256,7 @@ export default function BillViewer({ params }: { params: Promise<{ ids: string }
     doc.text(formattedTableName, 5, 40.5);
 
     doc.setTextColor(22, 101, 52);
-    doc.text(`PAID VIA ${bill.paymentMethod || "CASH"}`, 75, 40.5, { align: "right" });
+    doc.text(bill.paymentMethod === "SPLIT" ? "PAID" : `PAID VIA ${bill.paymentMethod || "CASH"}`, 75, 40.5, { align: "right" });
 
     // Divider before items table
     doc.setDrawColor(215, 205, 190);
@@ -533,7 +533,7 @@ export default function BillViewer({ params }: { params: Promise<{ ids: string }
               TAX INVOICE
             </span>
             <span className="text-emerald-400 font-semibold flex items-center gap-1">
-              <span>●</span> PAID ({billData.paymentMethod || "CASH"})
+              <span>●</span> {billData.paymentMethod === "SPLIT" ? "PAID" : `PAID (${billData.paymentMethod || "CASH"})`}
             </span>
           </div>
         </div>

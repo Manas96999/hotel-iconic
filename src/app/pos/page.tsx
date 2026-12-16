@@ -17,7 +17,7 @@ import {
   Layers, Users, Bell, BellOff, RefreshCw, ChevronRight, 
   Sparkles, ArrowLeft, CheckCircle2, ShieldCheck, Utensils, 
   ShoppingBag, Bike, Coffee, Flame, AlertCircle, FileText,
-  Lock, KeyRound, Shield, ExternalLink, Settings, Eye
+  Lock, KeyRound, Shield, ExternalLink, Settings, Eye, Pencil
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { DEFAULT_MENU_ITEMS } from "@/lib/defaultMenu";
@@ -94,9 +94,12 @@ function getSettledOrderFinancials(ord: any) {
     netSubtotal,
     gst,
     serviceCharge,
+    acCharge: Number(sInfo?.ac_charge ?? 0),
     grandTotal,
     splitCash: sInfo?.split_cash,
-    splitUpi: sInfo?.split_upi
+    splitUpi: sInfo?.split_upi,
+    invoiceNo: sInfo?.invoice_no,
+    billSessionId: sInfo?.bill_session_id,
   };
 }
 
@@ -189,6 +192,29 @@ export default function PetpoojaPOSPage() {
   const [dueName, setDueName] = useState("");
   const [duePhone, setDuePhone] = useState("");
   const [duePaidAmount, setDuePaidAmount] = useState("0");
+  const [editBillModal, setEditBillModal] = useState<{
+    isOpen: boolean;
+    ord: any | null;
+    items: Array<{ id: string; name: string; price: number; qty: number; ignore_discount?: boolean }>;
+    discount: number;
+    acCharge: boolean;
+    serviceCharge: boolean;
+    paymentMethod: 'CASH' | 'UPI' | 'SWIGGY' | 'ZOMATO' | 'SPLIT';
+    splitCash: number;
+    search: string;
+    saving: boolean;
+  }>({
+    isOpen: false,
+    ord: null,
+    items: [],
+    discount: 0,
+    acCharge: false,
+    serviceCharge: false,
+    paymentMethod: 'CASH',
+    splitCash: 0,
+    search: '',
+    saving: false,
+  });
 
   // Manager PIN Security Modal for Admin Back-Office
   const [isAdminPinModalOpen, setIsAdminPinModalOpen] = useState(false);
@@ -427,15 +453,25 @@ export default function PetpoojaPOSPage() {
       if (res.ok) {
         const json = await res.json();
         if (json.success && Array.isArray(json.orders)) {
-          const seen = new Set<string>();
-          const deduped = json.orders.filter((o: any) => {
-            const gTot = getSettledOrderFinancials(o).grandTotal;
-            const key = `${o.table_number}::${gTot}`;
-            if (seen.has(key)) return false;
-            seen.add(key);
-            return true;
-          });
-          setSettledOrders(deduped);
+          const bySession = new Map<string, any>();
+          for (const o of json.orders) {
+            const fin = getSettledOrderFinancials(o);
+            const sessionKey = fin.billSessionId
+              ? `SESSION::${fin.billSessionId}`
+              : `ORDER::${o.table_number}::${fin.grandTotal}::${new Date(fin.settledTime).toISOString().slice(0, 16)}`;
+            const existing = bySession.get(sessionKey);
+            if (!existing) {
+              bySession.set(sessionKey, {
+                ...o,
+                allOrders: [o],
+                orderIds: [o.id],
+              });
+            } else {
+              existing.allOrders.push(o);
+              if (!existing.orderIds.includes(o.id)) existing.orderIds.push(o.id);
+            }
+          }
+          setSettledOrders(Array.from(bySession.values()));
         }
       }
     } catch {}
@@ -1010,34 +1046,39 @@ export default function PetpoojaPOSPage() {
 
     const firstOrder = groupOrders[0];
     const orderNum = firstOrder?.order_number || firstOrder?.id || 101;
+    const isAlreadySettled = groupOrders.some((o: any) => o.status === 'completed');
+    const existingFin = isAlreadySettled ? getSettledOrderFinancials(firstOrder) : null;
     // Sequential GST invoice number from the server (same number every time for this bill)
-    let invoiceNo = `HWB-${String(orderNum).padStart(4, '0')}`;
-    try {
-      const ir = await fetch('/api/orders/invoice', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          orderIds: groupOrders.map((o: any) => o.id),
-          discountMode,
-          discountValue: discountMode === 'percent' ? discountPercent : customDiscountAmt,
-        }),
-      });
-      const ij = await ir.json();
-      if (ij?.success && ij.invoiceNo) invoiceNo = ij.invoiceNo;
-      if (ij?.success && Number.isFinite(Number(ij.discountAmount))) {
-        discAmt = Number(ij.discountAmount);
-      }
-    } catch {}
+    let invoiceNo = existingFin?.invoiceNo || `HWB-${String(orderNum).padStart(4, '0')}`;
+    if (!existingFin?.invoiceNo) {
+      try {
+        const ir = await fetch('/api/orders/invoice', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            orderIds: groupOrders.map((o: any) => o.id),
+            discountMode,
+            discountValue: discountMode === 'percent' ? discountPercent : customDiscountAmt,
+          }),
+        });
+        const ij = await ir.json();
+        if (ij?.success && ij.invoiceNo) invoiceNo = ij.invoiceNo;
+        if (!isAlreadySettled && ij?.success && Number.isFinite(Number(ij.discountAmount))) {
+          discAmt = Number(ij.discountAmount);
+        }
+      } catch {}
+    }
 
     const isDelivery = String(tableNumber || '').match(/^(Swiggy|Zomato|Takeaway)/i);
     const orderType = isDelivery ? tableNumber : 'Dine-in';
     const location = isDelivery ? 'Counter' : `Table ${tableNumber}`;
 
+    const META_IDS = new Set(['NOTE', 'SETTLEMENT_INFO', 'PAYMENT_METHOD', 'CUSTOMER_INFO', 'RESERVATION_DETAILS', 'DUE_PAYMENT']);
     const rawBillItems = groupOrders.flatMap(order => {
       let parsed: any[] = [];
       try { parsed = typeof order.items === 'string' ? JSON.parse(order.items) : order.items; } catch(e) {}
       if (!Array.isArray(parsed)) parsed = [];
-      return parsed.filter((it: any) => it.id !== 'NOTE');
+      return parsed.filter((it: any) => it && !META_IDS.has(String(it.id)));
     }).map((it: any) => ({
       name: String(it.name || 'Item'),
       qty: Number(it.qty || 1),
@@ -1072,8 +1113,8 @@ export default function PetpoojaPOSPage() {
     const exactTax = Number(cgst) + Number(sgst);
     const exactSum = netFood + acAmt + exactTax + scAmt;
     const roundOff = (gTotal - exactSum).toFixed(2);
-    const paidLabel = (payMethod === 'SPLIT' && splitDetails)
-      ? `PAID • SPLIT (Cash ₹${splitDetails.cash} + UPI ₹${splitDetails.upi})`
+    const paidLabel = payMethod === 'SPLIT'
+      ? 'PAID'
       : payMethod ? `PAID • ${payMethod}` : '';
 
     const invoiceHtml = `
@@ -1205,6 +1246,121 @@ export default function PetpoojaPOSPage() {
     printWindow.document.open();
     printWindow.document.write(invoiceHtml);
     printWindow.document.close();
+  };
+
+  const openEditSettledBillModal = (ord: any) => {
+    const ordersInBill: any[] = Array.isArray(ord.allOrders) && ord.allOrders.length > 0 ? ord.allOrders : [ord];
+    const META_IDS = new Set(['NOTE', 'SETTLEMENT_INFO', 'PAYMENT_METHOD', 'CUSTOMER_INFO', 'RESERVATION_DETAILS', 'DUE_PAYMENT']);
+    const mergedMap = new Map<string, { id: string; name: string; price: number; qty: number; ignore_discount?: boolean }>();
+
+    for (const o of ordersInBill) {
+      let parsed: any[] = [];
+      try { parsed = typeof o.items === 'string' ? JSON.parse(o.items) : o.items; } catch {}
+      if (!Array.isArray(parsed)) continue;
+      for (const it of parsed) {
+        if (!it || META_IDS.has(String(it.id))) continue;
+        const name = String(it.name || '').trim();
+        const price = Number(it.price || 0);
+        const qty = Number(it.qty ?? it.quantity ?? 1);
+        if (!name || !Number.isFinite(qty) || qty <= 0) continue;
+        const key = `${name.toLowerCase()}::${price}`;
+        const existing = mergedMap.get(key);
+        if (existing) {
+          existing.qty = Math.round((existing.qty + qty) * 100) / 100;
+        } else {
+          mergedMap.set(key, {
+            id: String(it.id || key),
+            name,
+            price,
+            qty,
+            ignore_discount: it.ignore_discount === true,
+          });
+        }
+      }
+    }
+
+    const fin = getSettledOrderFinancials(ord);
+    const validModes = ['CASH', 'UPI', 'SWIGGY', 'ZOMATO', 'SPLIT'] as const;
+    const payMethod = (validModes as readonly string[]).includes(fin.payMode)
+      ? (fin.payMode as 'CASH' | 'UPI' | 'SWIGGY' | 'ZOMATO' | 'SPLIT')
+      : 'CASH';
+
+    setEditBillModal({
+      isOpen: true,
+      ord,
+      items: Array.from(mergedMap.values()),
+      discount: Number(fin.discount || 0),
+      acCharge: Number(fin.acCharge || 0) > 0,
+      serviceCharge: Number(fin.serviceCharge || 0) > 0,
+      paymentMethod: payMethod,
+      splitCash: payMethod === 'SPLIT'
+        ? Number(fin.splitCash ?? Math.round(fin.grandTotal / 2))
+        : (payMethod === 'CASH' ? fin.grandTotal : 0),
+      search: '',
+      saving: false,
+    });
+  };
+
+  const handleSaveEditedSettledBill = async (shouldReprint: boolean) => {
+    if (!editBillModal.ord || editBillModal.saving) return;
+    if (editBillModal.items.length === 0) {
+      toast.error('Bill must have at least 1 item');
+      return;
+    }
+
+    setEditBillModal(prev => ({ ...prev, saving: true }));
+    try {
+      const targetOrderIds = Array.isArray(editBillModal.ord.orderIds) && editBillModal.ord.orderIds.length > 0
+        ? editBillModal.ord.orderIds
+        : [editBillModal.ord.id];
+
+      const res = await fetch('/api/orders/update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderIds: targetOrderIds,
+          editSettledBill: {
+            items: editBillModal.items,
+            discount: editBillModal.discount,
+            acCharge: editBillModal.acCharge,
+            serviceCharge: editBillModal.serviceCharge ? 1 : 0,
+            paymentMethod: editBillModal.paymentMethod,
+            splitCash: editBillModal.paymentMethod === 'SPLIT' ? editBillModal.splitCash : undefined,
+          },
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.message || 'Could not update bill');
+      }
+
+      const fin = json.financials;
+      const updatedOrd = json.order;
+      const tableNum = editBillModal.ord.table_number;
+
+      toast.success(`Bill updated to ₹${fin.grandTotal} (no duplicate added)`);
+      setEditBillModal(prev => ({ ...prev, isOpen: false, ord: null, saving: false }));
+      await fetchSettledOrders();
+
+      if (shouldReprint && updatedOrd) {
+        await printOfficialInvoice(
+          tableNum,
+          [updatedOrd],
+          fin.subtotal,
+          fin.discount,
+          fin.gst,
+          fin.serviceCharge,
+          fin.grandTotal,
+          fin.paymentMethod,
+          fin.paymentMethod === 'SPLIT'
+            ? { cash: Number(fin.splitCash || 0), upi: Number(fin.splitUpi || 0) }
+            : undefined
+        );
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to update settled bill');
+      setEditBillModal(prev => ({ ...prev, saving: false }));
+    }
   };
 
   // WhatsApp Bill Handlers
@@ -3136,23 +3292,56 @@ export default function PetpoojaPOSPage() {
                                 {fin.payMode}
                               </span>
                             </td>
-                            <td className="p-2.5 text-right">
+                            <td className="p-2.5 text-right space-x-1.5 whitespace-nowrap">
+                              <button
+                                onClick={() => openEditSettledBillModal(ord)}
+                                className="px-2 py-1 bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold rounded-lg text-[10px] inline-flex items-center gap-1 shadow-2xs"
+                              >
+                                <Pencil size={12} /> Edit
+                              </button>
                               <button
                                 onClick={() => {
                                   printOfficialInvoice(
                                     ord.table_number, 
-                                    [ord], 
+                                    ord.allOrders || [ord], 
                                     fin.subtotal, 
                                     fin.discount, 
                                     fin.gst, 
                                     fin.serviceCharge, 
                                     fin.grandTotal, 
-                                    fin.payMode
+                                    fin.payMode,
+                                    fin.payMode === 'SPLIT' && fin.splitCash !== undefined
+                                      ? { cash: Number(fin.splitCash), upi: Number(fin.splitUpi ?? Math.max(0, fin.grandTotal - Number(fin.splitCash))) }
+                                      : undefined
                                   );
                                 }}
                                 className="px-2 py-1 bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold rounded-lg text-[10px] inline-flex items-center gap-1 shadow-2xs"
                               >
                                 <Printer size={12} /> Reprint
+                              </button>
+                              <button
+                                onClick={async () => {
+                                  try {
+                                    const res = await fetch("/api/orders/update", {
+                                      method: "POST",
+                                      headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({ orderIds: ord.orderIds || [ord.id], status: "archived" }),
+                                    });
+                                    const j = await res.json();
+                                    if (!res.ok || !j.success) {
+                                      toast.error(j.message || "Failed to delete bill");
+                                      return;
+                                    }
+                                    setSettledOrders(prev => prev.filter(o => o.id !== ord.id));
+                                    fetchSettledOrders();
+                                    toast.success("Bill deleted from register & totals");
+                                  } catch {
+                                    toast.error("Failed to delete bill");
+                                  }
+                                }}
+                                className="px-2 py-1 bg-red-100 hover:bg-red-200 text-red-700 font-bold rounded-lg text-[10px] inline-flex items-center gap-1 shadow-2xs"
+                              >
+                                Delete
                               </button>
                             </td>
                           </tr>
@@ -3185,6 +3374,295 @@ export default function PetpoojaPOSPage() {
           );
         })()}
       </div>
+
+      {/* ============================================================= */}
+      {/* MODAL 1: SHIFT / TRANSFER TABLE                                */}
+      {/* ============================================================= */}
+      {/* MODAL: EDIT SETTLED BILL FROM REGISTER                        */}
+      {/* ============================================================= */}
+      {editBillModal.isOpen && editBillModal.ord && (() => {
+        const oldFin = getSettledOrderFinancials(editBillModal.ord);
+        const newSubtotal = Math.round(editBillModal.items.reduce((s, it) => s + Number(it.price || 0) * Number(it.qty || 0), 0));
+        const newAc = editBillModal.acCharge ? acAmount(newSubtotal, billing) : 0;
+        const newGst = Math.round((newSubtotal + newAc) * 0.05);
+        const newSc = editBillModal.serviceCharge ? Math.round(newSubtotal * 0.05) : 0;
+        const baseGrand = newSubtotal + newAc + newGst + newSc;
+        const cleanDisc = Math.min(baseGrand, Math.max(0, Math.round(Number(editBillModal.discount) || 0)));
+        const newGrand = Math.max(0, baseGrand - cleanDisc);
+        const net = Math.max(0, newSubtotal - cleanDisc);
+        const diff = newGrand - oldFin.grandTotal;
+        const q = editBillModal.search.trim().toLowerCase();
+        const menuMatches = q
+          ? menuItems.filter((m: any) =>
+              String(m.name || '').toLowerCase().includes(q) ||
+              String(m.short_code || '').toLowerCase().includes(q) ||
+              String(m.short_code_2 || '').toLowerCase().includes(q)
+            ).slice(0, 12)
+          : menuItems.slice(0, 8);
+
+        const addEditItem = (menuItem: any) => {
+          setEditBillModal(prev => {
+            const idx = prev.items.findIndex(
+              it => it.name.toLowerCase() === String(menuItem.name).toLowerCase() && Number(it.price) === Number(menuItem.price)
+            );
+            const nextItems = [...prev.items];
+            if (idx >= 0) {
+              nextItems[idx] = { ...nextItems[idx], qty: Math.round((nextItems[idx].qty + 1) * 100) / 100 };
+            } else {
+              nextItems.push({
+                id: String(menuItem.id),
+                name: String(menuItem.name),
+                price: Number(menuItem.price),
+                qty: 1,
+                ignore_discount: menuItem.ignore_discount === true,
+              });
+            }
+            return { ...prev, items: nextItems };
+          });
+        };
+
+        const changeEditQty = (index: number, delta: number) => {
+          setEditBillModal(prev => {
+            const nextItems = [...prev.items];
+            const cur = nextItems[index];
+            if (!cur) return prev;
+            const nextQty = Math.round((cur.qty + delta) * 100) / 100;
+            if (nextQty <= 0) {
+              nextItems.splice(index, 1);
+            } else {
+              nextItems[index] = { ...cur, qty: nextQty };
+            }
+            return { ...prev, items: nextItems };
+          });
+        };
+
+        return (
+          <div className="fixed inset-0 bg-black/65 z-50 flex items-center justify-center p-3 sm:p-4 backdrop-blur-xs">
+            <div className="bg-white rounded-3xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+              {/* Header */}
+              <div className="px-5 py-4 bg-[#1E1B16] text-white flex items-center justify-between">
+                <div>
+                  <h3 className="font-black text-base sm:text-lg flex items-center gap-2">
+                    <Pencil size={18} className="text-amber-400" />
+                    Edit Settled Bill #{editBillModal.ord.order_number || editBillModal.ord.id}
+                  </h3>
+                  <p className="text-xs text-gray-300 mt-0.5">
+                    {String(editBillModal.ord.table_number || '').match(/^(Swiggy|Zomato|Takeaway)/i)
+                      ? editBillModal.ord.table_number
+                      : `Table ${editBillModal.ord.table_number}`} • Updates in place (no duplicate bill)
+                  </p>
+                </div>
+                <button
+                  onClick={() => setEditBillModal(prev => ({ ...prev, isOpen: false, ord: null }))}
+                  className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              {/* Body */}
+              <div className="flex-1 overflow-y-auto p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Left: Current Docket Items */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-black uppercase tracking-wider text-gray-600">Current Bill Docket ({editBillModal.items.length})</h4>
+                    <span className="text-xs font-mono font-bold text-gray-500">Old Total: ₹{oldFin.grandTotal}</span>
+                  </div>
+
+                  <div className="border border-gray-200 rounded-2xl divide-y divide-gray-100 max-h-[260px] overflow-y-auto bg-gray-50/50">
+                    {editBillModal.items.map((it, idx) => (
+                      <div key={`${it.id}-${idx}`} className="p-2.5 flex items-center justify-between gap-2 bg-white">
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-bold text-gray-900 truncate">{it.name}</div>
+                          <div className="text-[11px] text-gray-500 font-mono">₹{it.price} × {it.qty} = <span className="font-bold text-gray-800">₹{Math.round(it.price * it.qty)}</span></div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => changeEditQty(idx, -1)}
+                            className="w-7 h-7 rounded-lg border border-gray-300 bg-gray-50 hover:bg-gray-100 flex items-center justify-center font-bold text-gray-800"
+                          >
+                            <Minus size={13} />
+                          </button>
+                          <span className="w-7 text-center font-mono text-xs font-black">{it.qty}</span>
+                          <button
+                            type="button"
+                            onClick={() => changeEditQty(idx, 1)}
+                            className="w-7 h-7 rounded-lg border border-gray-300 bg-gray-50 hover:bg-gray-100 flex items-center justify-center font-bold text-gray-800"
+                          >
+                            <Plus size={13} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                    {editBillModal.items.length === 0 && (
+                      <div className="p-6 text-center text-xs text-gray-400">No items in docket. Add items from the right.</div>
+                    )}
+                  </div>
+
+                  {/* Add Item From Menu */}
+                  <div className="space-y-2 pt-1">
+                    <label className="text-xs font-black uppercase tracking-wider text-gray-600 block">Add Item from Menu</label>
+                    <div className="relative">
+                      <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                      <input
+                        type="text"
+                        value={editBillModal.search}
+                        onChange={e => setEditBillModal(prev => ({ ...prev, search: e.target.value }))}
+                        placeholder="Search dish or short code..."
+                        className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-gray-300 focus:outline-none focus:border-amber-500"
+                      />
+                    </div>
+                    <div className="border border-gray-200 rounded-xl max-h-[160px] overflow-y-auto divide-y divide-gray-100">
+                      {menuMatches.map((m: any) => (
+                        <button
+                          key={m._cartKey || m.id}
+                          type="button"
+                          onClick={() => addEditItem(m)}
+                          className="w-full px-3 py-2 text-left hover:bg-amber-50 flex items-center justify-between gap-2 text-xs transition"
+                        >
+                          <span className="font-semibold text-gray-900 truncate">{m.name}</span>
+                          <span className="font-mono font-bold text-emerald-700 shrink-0">+ ₹{m.price}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Right: Taxes, Payment & Live Updated Summary */}
+                <div className="space-y-3 flex flex-col justify-between">
+                  <div className="space-y-3">
+                    <h4 className="text-xs font-black uppercase tracking-wider text-gray-600">Updated Bill & Payment</h4>
+
+                    {/* Payment Mode */}
+                    <div className="bg-gray-50 p-3 rounded-2xl border border-gray-200 space-y-2.5">
+                      <div className="text-xs font-bold text-gray-700">Payment Mode</div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {(['CASH', 'UPI', 'SPLIT'] as const).map(mode => (
+                          <button
+                            key={mode}
+                            type="button"
+                            onClick={() => {
+                              setEditBillModal(prev => ({
+                                ...prev,
+                                paymentMethod: mode,
+                                splitCash: mode === 'SPLIT'
+                                  ? (oldFin.payMode === 'CASH' ? oldFin.grandTotal : oldFin.payMode === 'SPLIT' ? Number(oldFin.splitCash || 0) : Math.max(0, diff))
+                                  : prev.splitCash,
+                              }));
+                            }}
+                            className={`py-2 rounded-xl text-xs font-black border transition ${
+                              editBillModal.paymentMethod === mode
+                                ? 'bg-[#1E1B16] text-white border-[#1E1B16]'
+                                : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-100'
+                            }`}
+                          >
+                            {mode}
+                          </button>
+                        ))}
+                      </div>
+
+                      {editBillModal.paymentMethod === 'SPLIT' && (
+                        <div className="grid grid-cols-2 gap-2 pt-1">
+                          <div>
+                            <label className="text-[10px] font-bold text-gray-500 uppercase">Cash Part (₹)</label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={newGrand}
+                              value={editBillModal.splitCash}
+                              onChange={e => setEditBillModal(prev => ({ ...prev, splitCash: Math.max(0, Math.min(newGrand, Number(e.target.value) || 0)) }))}
+                              className="mt-0.5 w-full px-2.5 py-1.5 rounded-lg border border-gray-300 font-mono text-xs font-bold bg-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] font-bold text-gray-500 uppercase">UPI Part (₹)</label>
+                            <div className="mt-0.5 w-full px-2.5 py-1.5 rounded-lg border border-gray-200 font-mono text-xs font-bold bg-gray-100 text-gray-800">
+                              ₹{Math.max(0, newGrand - Math.min(newGrand, editBillModal.splitCash))}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Discount & Toggles */}
+                    <div className="bg-gray-50 p-3 rounded-2xl border border-gray-200 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-xs font-bold text-gray-700">Flat Discount (₹)</label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={editBillModal.discount}
+                          onChange={e => setEditBillModal(prev => ({ ...prev, discount: Math.max(0, Number(e.target.value) || 0) }))}
+                          className="w-28 px-2.5 py-1.5 rounded-lg border border-gray-300 font-mono text-xs font-bold text-right bg-white"
+                        />
+                      </div>
+                      <div className="flex items-center gap-3 text-xs pt-1">
+                        {billing.acEnabled && (
+                          <label className="flex items-center gap-1.5 cursor-pointer font-semibold text-gray-700">
+                            <input
+                              type="checkbox"
+                              checked={editBillModal.acCharge}
+                              onChange={e => setEditBillModal(prev => ({ ...prev, acCharge: e.target.checked }))}
+                            />
+                            {billing.acLabel}
+                          </label>
+                        )}
+                        <label className="flex items-center gap-1.5 cursor-pointer font-semibold text-gray-700">
+                          <input
+                            type="checkbox"
+                            checked={editBillModal.serviceCharge}
+                            onChange={e => setEditBillModal(prev => ({ ...prev, serviceCharge: e.target.checked }))}
+                          />
+                          Service Charge (5%)
+                        </label>
+                      </div>
+                    </div>
+
+                    {/* Summary Box */}
+                    <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-3.5 space-y-1.5 text-xs">
+                      <div className="flex justify-between"><span>Food Subtotal</span><span className="font-mono font-bold">₹{newSubtotal}</span></div>
+                      {cleanDisc > 0 && <div className="flex justify-between text-emerald-700"><span>Discount</span><span className="font-mono font-bold">-₹{cleanDisc}</span></div>}
+                      {newAc > 0 && <div className="flex justify-between"><span>{billing.acLabel}</span><span className="font-mono font-bold">₹{newAc}</span></div>}
+                      <div className="flex justify-between"><span>GST (5% • 2.5% CGST + 2.5% SGST)</span><span className="font-mono font-bold">₹{newGst}</span></div>
+                      {newSc > 0 && <div className="flex justify-between"><span>Service Charge (5%)</span><span className="font-mono font-bold">₹{newSc}</span></div>}
+                      <div className="border-t border-amber-200 pt-2 mt-1 flex justify-between items-baseline text-sm font-black text-gray-900">
+                        <span>New Grand Total</span>
+                        <span className="font-mono text-base text-emerald-800">₹{newGrand}</span>
+                      </div>
+                      <div className="flex justify-between text-[11px] font-bold text-amber-900">
+                        <span>Difference vs Old Bill (₹{oldFin.grandTotal})</span>
+                        <span className="font-mono">{diff >= 0 ? `+₹${diff}` : `-₹${Math.abs(diff)}`}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Actions */}
+                  <div className="grid grid-cols-2 gap-2 pt-2">
+                    <button
+                      type="button"
+                      disabled={editBillModal.saving || editBillModal.items.length === 0}
+                      onClick={() => handleSaveEditedSettledBill(false)}
+                      className="py-3 px-3 rounded-xl bg-gray-900 hover:bg-black text-white font-bold text-xs disabled:opacity-50"
+                    >
+                      {editBillModal.saving ? 'Saving…' : 'Save & Update Bill'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={editBillModal.saving || editBillModal.items.length === 0}
+                      onClick={() => handleSaveEditedSettledBill(true)}
+                      className="py-3 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+                    >
+                      <Printer size={14} />
+                      {editBillModal.saving ? 'Saving…' : 'Save & Reprint'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ============================================================= */}
       {/* MODAL 1: SHIFT / TRANSFER TABLE                                */}

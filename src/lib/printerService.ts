@@ -681,7 +681,7 @@ function buildFinalBillEscPosText(payload: FinalBillPayload): string {
       : []),
     "------------------------------------------",
     `GRAND TOTAL:${`Rs.${payload.grandTotal.toFixed(2)}`.padStart(26)}`,
-    ...(payload.paymentMethod ? [`PAYMENT: ${payload.paymentMethod}`] : []),
+    ...(payload.paymentMethod ? [payload.paymentMethod === "SPLIT" ? "PAID" : `PAYMENT: ${payload.paymentMethod}`] : []),
     "------------------------------------------",
     "       Thank you! Please visit again!",
     "\n\n\n\n",
@@ -722,7 +722,7 @@ export function buildFinalBillHtml(payload: FinalBillPayload): string {
     ${tax > 0 ? `<div class="row"><span>GST / Tax</span><span>₹${tax.toFixed(2)}</span></div>` : ""}
     ${serviceCharge > 0 ? `<div class="row"><span>Service Charge</span><span>₹${serviceCharge.toFixed(2)}</span></div>` : ""}
     <div class="divider"></div><div class="row total"><span>GRAND TOTAL</span><span>₹${payload.grandTotal.toFixed(2)}</span></div>
-    ${payload.paymentMethod ? `<div class="center bold">${escapeHtml(payload.paymentMethod)}</div>` : ""}
+    ${payload.paymentMethod ? `<div class="center bold">${escapeHtml(payload.paymentMethod === "SPLIT" ? "PAID" : payload.paymentMethod)}</div>` : ""}
     <div class="divider"></div><div class="center">Thank you! Please visit again!</div>
     <script>window.onload=function(){setTimeout(function(){window.print()},250)}</script>
   </body></html>`;

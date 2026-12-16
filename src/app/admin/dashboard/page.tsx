@@ -3,7 +3,7 @@
 import { BRAND } from "@/lib/brand";
 import { currentBusinessDayStart } from '@/lib/businessDay';
 import React, { useEffect, useState } from "react";
-import { TrendingUp, Users, DollarSign, Activity, Clock, Receipt, Download } from "lucide-react";
+import { TrendingUp, Tag, DollarSign, Activity, Clock, Receipt, Download } from "lucide-react";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { consolidateOrders, ConsolidatedBill } from "@/lib/orderConsolidation";
 
@@ -15,7 +15,8 @@ export default function Dashboard() {
     todayServiceCharge: 0,
     todayTaxAndCharges: 0,
     totalOrders: 0,
-    topItem: "-",
+    todayDiscount: 0,
+    discountedBills: 0,
     avgOrderValue: 0
   });
   const [chartData, setChartData] = useState<any[]>([]);
@@ -60,29 +61,17 @@ export default function Dashboard() {
       let netSales = 0;
       let gstAmt = 0;
       let scAmt = 0;
-      const itemsCount: Record<string, number> = {};
+      let discountAmt = 0;
+      let discountedCount = 0;
 
       todaysBills.forEach(b => {
         sales += b.grand_total;
-        netSales += Math.max(0, b.subtotal - (b.discount || 0));
+        const disc = Number(b.discount || 0);
+        if (disc > 0) discountedCount += 1;
+        discountAmt += disc;
+        netSales += Math.max(0, b.subtotal - disc);
         gstAmt += b.gst;
         scAmt += (b.service_charge || 0);
-        if (Array.isArray(b.items)) {
-          b.items.forEach(item => {
-            if (item && item.name && item.id !== 'NOTE') {
-              itemsCount[item.name] = (itemsCount[item.name] || 0) + (item.qty || 1);
-            }
-          });
-        }
-      });
-
-      let top = "-";
-      let maxQty = 0;
-      Object.entries(itemsCount).forEach(([name, qty]) => {
-        if (qty > maxQty) {
-          maxQty = qty;
-          top = name;
-        }
       });
 
       setStats({
@@ -92,7 +81,8 @@ export default function Dashboard() {
         todayServiceCharge: scAmt,
         todayTaxAndCharges: gstAmt + scAmt,
         totalOrders: todaysBills.length,
-        topItem: maxQty > 0 ? `${top} (${maxQty} sold)` : "-",
+        todayDiscount: Math.round(discountAmt),
+        discountedBills: discountedCount,
         avgOrderValue: todaysBills.length > 0 ? Math.round(sales / todaysBills.length) : 0
       });
 
@@ -204,13 +194,11 @@ export default function Dashboard() {
               color="bg-purple-500" 
             />
             <StatCard 
-              icon={<Users/>} 
-              title="Top Dish (Today)" 
-              value={stats.topItem} 
-              subtext="Most Ordered"
+              icon={<Tag/>} 
+              title="Today's Discounts" 
+              value={`₹${stats.todayDiscount}`} 
+              subtext={`${stats.discountedBills} Discounted Bill${stats.discountedBills === 1 ? '' : 's'}`}
               color="bg-orange-500" 
-              wrapTitle
-              wrapValue
             />
           </div>
 

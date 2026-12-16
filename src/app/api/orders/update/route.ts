@@ -88,6 +88,7 @@ export async function POST(req: Request) {
       tableToken,
       reason,
       editItem,
+      editSettledBill,
     } = body;
 
     // 1. Validate order ids
@@ -126,8 +127,14 @@ export async function POST(req: Request) {
     const dbOrders = (existing || []) as any[];
     if (dbOrders.length !== cleanOrderIds.length) return fail('One or more orders were not found.', 404);
 
-    // Settled bills are final for staff: only the owner can void / move / re-tender them.
-    if (isAuthorizedStaff && !isOwner && dbOrders.some((o: any) => o.status === 'completed') && !(status === 'completed' && !newTableNumber)) {
+    // Settled bills are final for staff: only the owner can void / move / re-tender them,
+    // except explicit settled-bill editing which is permitted for Owner and Cashier / POS.
+    const isEditingSettled = Boolean(editSettledBill && typeof editSettledBill === 'object');
+    if (isEditingSettled) {
+      if (!isOwner && !isPos && !(await isCashierAuthorized(req))) {
+        return fail('Only the owner or cashier / POS counter can edit a settled bill.', 403);
+      }
+    } else if (isAuthorizedStaff && !isOwner && dbOrders.some((o: any) => o.status === 'completed') && !(status === 'completed' && !newTableNumber)) {
       return fail('This bill is already settled. Only the owner can change a settled bill.', 403);
     }
 
@@ -193,6 +200,220 @@ export async function POST(req: Request) {
       }
       after(() => audit(actor, 'ITEM_EDIT', { orderId: ord.id, table: ord.table_number, item: itemName, from: oldQty, to: newQty, orderCancelled: !remainingFood, reason: cleanReason }));
       return NextResponse.json({ success: true, message: newQty === 0 ? 'Item cancelled' : 'Quantity reduced', orderCancelled: !remainingFood }, { status: 200 });
+    }
+
+    // 4c. Edit an already-settled bill in-place from POS Register (Owner or Cashier / POS).
+    // Replaces the stored line items & recomputes GST/AC/SC/Grand Total on the same bill_session_id
+    // so reports and Register never double-count the old and new totals.
+    if (isEditingSettled) {
+      const sortedOrders = [...dbOrders].sort((a, b) => Number(a.id) - Number(b.id));
+      const rawNewItems = Array.isArray(editSettledBill.items) ? editSettledBill.items : [];
+      if (rawNewItems.length === 0 || rawNewItems.length > 100) {
+        return fail('Bill must contain between 1 and 100 items.', 400);
+      }
+
+      const cleanItems: Array<{ id: string; name: string; qty: number; price: number; image: null; ignore_discount: boolean }> = [];
+      for (let i = 0; i < rawNewItems.length; i++) {
+        const it = rawNewItems[i];
+        if (!it || typeof it !== 'object' || META_ITEM_IDS.has(String(it.id))) continue;
+        const name = String(it.name || '').replace(/[<>]/g, '').trim().slice(0, 160);
+        const qty = Math.round(Number(it.qty ?? it.quantity ?? 0) * 1000) / 1000;
+        const price = Number(it.price);
+        if (!name || !Number.isFinite(qty) || qty <= 0 || (!isAuthorizedStaff && qty > 100) || !Number.isFinite(price) || price < 0 || price > 100000) continue;
+        cleanItems.push({
+          id: String(it.id || `edited-${i}`).trim().slice(0, 80),
+          name,
+          qty,
+          price: Math.round(price * 100) / 100,
+          image: null,
+          ignore_discount: it.ignore_discount === true,
+        });
+      }
+      if (cleanItems.length === 0) {
+        return fail('At least one valid item is required in the bill.', 400);
+      }
+
+      // Collect existing metadata and old item quantities for inventory delta
+      let existingSInfo: any = null;
+      let existingPhone: string | null = null;
+      let existingPayMethod: string | null = null;
+      const existingNotes: any[] = [];
+      const oldQtyByName = new Map<string, { name: string; qty: number }>();
+
+      for (const ord of sortedOrders) {
+        for (const it of parseItems(ord.items)) {
+          if (!it) continue;
+          if (it.id === 'SETTLEMENT_INFO' && !existingSInfo) existingSInfo = it;
+          else if (it.id === 'PAYMENT_METHOD' && it.method && !existingPayMethod) existingPayMethod = it.method;
+          else if (it.id === 'CUSTOMER_INFO' && it.phone && !existingPhone) existingPhone = String(it.phone);
+          else if (it.id === 'NOTE') existingNotes.push(it);
+          else if (!META_ITEM_IDS.has(String(it.id)) && it.name) {
+            const key = String(it.name).toLowerCase().trim();
+            const q = Number(it.qty ?? it.quantity ?? 1);
+            if (Number.isFinite(q) && q > 0) {
+              const cur = oldQtyByName.get(key);
+              if (cur) cur.qty += q;
+              else oldQtyByName.set(key, { name: String(it.name), qty: q });
+            }
+          }
+        }
+      }
+
+      const newQtyByName = new Map<string, { name: string; qty: number }>();
+      for (const it of cleanItems) {
+        const key = it.name.toLowerCase().trim();
+        const cur = newQtyByName.get(key);
+        if (cur) cur.qty += it.qty;
+        else newQtyByName.set(key, { name: it.name, qty: it.qty });
+      }
+
+      const addedItems: Array<{ name: string; qty: number }> = [];
+      const removedItems: Array<{ name: string; qty: number }> = [];
+      for (const [key, next] of newQtyByName.entries()) {
+        const prevQty = oldQtyByName.get(key)?.qty || 0;
+        if (next.qty > prevQty + 0.001) {
+          addedItems.push({ name: next.name, qty: Math.round((next.qty - prevQty) * 100) / 100 });
+        }
+      }
+      for (const [key, prev] of oldQtyByName.entries()) {
+        const nextQty = newQtyByName.get(key)?.qty || 0;
+        if (prev.qty > nextQty + 0.001) {
+          removedItems.push({ name: prev.name, qty: Math.round((prev.qty - nextQty) * 100) / 100 });
+        }
+      }
+
+      const subtotal = Math.round(foodSubtotal(cleanItems));
+      const discountable = Math.round(discountableSubtotal(cleanItems));
+      const requestedDiscount = editSettledBill.discount !== undefined
+        ? Number(editSettledBill.discount)
+        : Number(existingSInfo?.discount ?? 0);
+      const billing = await loadBilling();
+      const applyAcFlag = editSettledBill.acCharge !== undefined
+        ? editSettledBill.acCharge !== false
+        : existingSInfo ? Number(existingSInfo.ac_charge || 0) > 0 : billing.acEnabled;
+      const cleanAc = applyAcFlag ? acAmount(subtotal, billing) : 0;
+      const gst = Math.round((subtotal + cleanAc) * GST_RATE);
+      const applyScFlag = editSettledBill.serviceCharge !== undefined
+        ? Number(editSettledBill.serviceCharge) > 0
+        : Number(existingSInfo?.service_charge || 0) > 0;
+      const cleanServiceCharge = applyScFlag ? Math.round(subtotal * SERVICE_CHARGE_RATE) : 0;
+      const baseGrand = subtotal + cleanAc + gst + cleanServiceCharge;
+      const cleanDiscount = Math.min(baseGrand, Math.max(0, Math.round(Number.isFinite(requestedDiscount) ? requestedDiscount : 0)));
+      const prevDiscount = Number(existingSInfo?.discount ?? 0);
+      if (!isOwner && cleanDiscount > prevDiscount && discountable > 0 && cleanDiscount * 100 > discountable * STAFF_MAX_DISCOUNT_PCT) {
+        return fail(`Discount above ${STAFF_MAX_DISCOUNT_PCT}% needs owner approval.`, 403);
+      }
+      const net = Math.max(0, subtotal - cleanDiscount);
+      const grandTotal = Math.max(0, baseGrand - cleanDiscount);
+
+      const validEditMethods = ['UPI', 'CASH', 'SWIGGY', 'ZOMATO', 'SPLIT'];
+      const cleanPaymentMethod = validEditMethods.includes(editSettledBill.paymentMethod)
+        ? editSettledBill.paymentMethod
+        : (validEditMethods.includes(existingSInfo?.payment_method) ? existingSInfo.payment_method : (existingPayMethod || 'CASH'));
+
+      let cleanSplitCash: number | undefined;
+      let cleanSplitUpi: number | undefined;
+      if (cleanPaymentMethod === 'SPLIT') {
+        const rawSplitCash = editSettledBill.splitCash !== undefined
+          ? Number(editSettledBill.splitCash)
+          : Number(existingSInfo?.split_cash ?? 0);
+        cleanSplitCash = Math.min(grandTotal, Math.max(0, Math.round(Number.isFinite(rawSplitCash) ? rawSplitCash : 0)));
+        cleanSplitUpi = grandTotal - cleanSplitCash;
+      }
+
+      const settledAt = existingSInfo?.settled_at || new Date().toISOString();
+      const billSessionId = existingSInfo?.bill_session_id || `BILL-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+      let invoiceNo: string | undefined = existingSInfo?.invoice_no;
+      if (!invoiceNo) {
+        try { invoiceNo = await allocateInvoiceNo(cleanOrderIds); } catch (e) { console.warn('[invoice] allocation failed', (e as Error)?.message); }
+      }
+
+      const newSettlementInfo = {
+        id: 'SETTLEMENT_INFO',
+        settled_at: settledAt,
+        edited_at: new Date().toISOString(),
+        edited_by: actor,
+        bill_session_id: billSessionId,
+        invoice_no: invoiceNo,
+        payment_method: cleanPaymentMethod,
+        subtotal,
+        discount: cleanDiscount,
+        gst,
+        service_charge: cleanServiceCharge,
+        ac_charge: cleanAc,
+        grand_total: grandTotal,
+        split_cash: cleanSplitCash,
+        split_upi: cleanSplitUpi,
+      };
+
+      const sharedMeta = [
+        newSettlementInfo,
+        { id: 'PAYMENT_METHOD', method: cleanPaymentMethod },
+        ...(existingPhone ? [{ id: 'CUSTOMER_INFO', phone: existingPhone }] : []),
+      ];
+
+      const primaryOrd = sortedOrders[0];
+      const primaryItems = [...cleanItems, ...existingNotes, ...sharedMeta];
+      const { data: updatedPrimary, error: primaryErr } = await withTimeout(
+        () => supabase
+          .from('orders')
+          .update({ status: 'completed', total_amount: subtotal, items: JSON.stringify(primaryItems) })
+          .eq('id', primaryOrd.id)
+          .select()
+          .single(),
+        DB_TIMEOUT_MS
+      );
+      if (primaryErr) throw new Error(primaryErr.message);
+
+      for (const secondaryOrd of sortedOrders.slice(1)) {
+        const { error: secErr } = await withTimeout(
+          () => supabase
+            .from('orders')
+            .update({ status: 'completed', total_amount: 0, items: JSON.stringify(sharedMeta) })
+            .eq('id', secondaryOrd.id),
+          DB_TIMEOUT_MS
+        );
+        if (secErr) throw new Error(secErr.message);
+      }
+
+      after(async () => {
+        await broadcastPing('orders', { tables: Array.from(new Set(sortedOrders.map((o: any) => String(o.table_number)))) });
+        if (addedItems.length > 0) {
+          try { await mutateInventory(() => depleteStockForOrderItems(String(primaryOrd.order_number || primaryOrd.id), addedItems)); } catch (e) { console.error('[inventory] edit deplete failed', (e as Error)?.message); }
+        }
+        if (removedItems.length > 0) {
+          try { await mutateInventory(() => restoreStockForOrderItems(String(primaryOrd.order_number || primaryOrd.id), removedItems)); } catch (e) { console.error('[inventory] edit restore failed', (e as Error)?.message); }
+        }
+        await audit(actor, 'EDIT_SETTLED_BILL', {
+          orderIds: cleanOrderIds,
+          table: primaryOrd.table_number,
+          invoiceNo,
+          oldGrandTotal: existingSInfo?.grand_total ?? null,
+          newGrandTotal: grandTotal,
+          method: cleanPaymentMethod,
+          addedItems,
+          removedItems,
+        });
+      });
+
+      return NextResponse.json({
+        success: true,
+        message: 'Bill updated successfully',
+        order: updatedPrimary,
+        financials: {
+          subtotal,
+          discount: cleanDiscount,
+          acCharge: cleanAc,
+          gst,
+          serviceCharge: cleanServiceCharge,
+          grandTotal,
+          paymentMethod: cleanPaymentMethod,
+          splitCash: cleanSplitCash,
+          splitUpi: cleanSplitUpi,
+          invoiceNo,
+          billSessionId,
+        },
+      }, { status: 200 });
     }
 
     // 5. Settlement / payment (staff only: guests can only reach the plain status path above)

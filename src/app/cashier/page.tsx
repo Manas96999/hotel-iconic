@@ -316,8 +316,8 @@ export default function CashierDashboard() {
     const roundOff = (grandTotal - exactSum).toFixed(2);
 
     // Payment display
-    const paidLabel = (paymentMethod === 'SPLIT' && splitDetails)
-      ? `PAID • SPLIT (Cash ₹${splitDetails.cash} + UPI ₹${splitDetails.upi})`
+    const paidLabel = paymentMethod === 'SPLIT'
+      ? 'PAID'
       : paymentMethod ? `PAID • ${paymentMethod}` : '';
 
     printWindow.document.write(`
