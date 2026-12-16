@@ -6,17 +6,17 @@ const target = (process.argv[2] || 'pos').toLowerCase();
 
 const configs = {
   pos: {
-    appId: 'com.hotelwhitebliss.pos',
+    appId: 'com.hoteliconic.pos',
     appName: 'Iconic POS',
     url: 'https://hotel-iconic.vercel.app/pos',
-    scheme: 'com.hotelwhitebliss.pos',
+    scheme: 'com.hoteliconic.pos',
     iconSrc: 'icon-pos-512.png'
   },
   captain: {
-    appId: 'com.hotelwhitebliss.captain',
+    appId: 'com.hoteliconic.captain',
     appName: 'Iconic Captain',
     url: 'https://hotel-iconic.vercel.app/captain',
-    scheme: 'com.hotelwhitebliss.captain',
+    scheme: 'com.hoteliconic.captain',
     iconSrc: 'icon-captain-512.png'
   }
 };
