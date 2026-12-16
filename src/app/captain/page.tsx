@@ -201,7 +201,9 @@ export default function CaptainPortal() {
       if (res.ok) {
         const json = await res.json();
         if (json.success && Array.isArray(json.menu) && json.menu.length > 0) {
-          const formatted = json.menu.map((d: any) => ({
+          const formatted = json.menu
+            .filter((d: any) => d.is_available !== false && d.isAvailable !== false)
+            .map((d: any) => ({
             id: d.id,
             name: d.name,
             category: d.section || d.category || "Main Course",
