@@ -183,6 +183,18 @@ export default function CaptainPortal() {
   // Instant refresh when the server announces a change (polling stays as a safety net)
   useLive((kind) => { if (kind === 'alerts') fetchCalls(); else fetchOrders(); });
 
+  const expandMenuChoices = (list: any[]) =>
+    list.flatMap((it) => {
+      const choices = getMenuNameChoices(it.name);
+      if (!choices.length) return [it];
+      return choices.map((c) => ({
+        ...it,
+        name: c,
+        short_code: generateShortCode(c),
+        _cartKey: `${it.id}::${c}`,
+      }));
+    });
+
   const fetchMenu = async () => {
     try {
       const res = await fetch("/api/menu");
@@ -198,7 +210,7 @@ export default function CaptainPortal() {
             short_code: d.short_code || generateShortCode(d.name),
             short_code_2: d.short_code_2,
           }));
-          setMenuItems(formatted);
+          setMenuItems(expandMenuChoices(formatted));
           return;
         }
       }
@@ -214,7 +226,7 @@ export default function CaptainPortal() {
         isVeg: d.isVeg !== false,
         short_code: d.short_code || generateShortCode(d.name),
       }));
-      setMenuItems(formatted);
+      setMenuItems(expandMenuChoices(formatted));
     }
   };
 
@@ -939,7 +951,7 @@ export default function CaptainPortal() {
 
       {/* VIEW 2: SELECTED TABLE ORDERING & RUNNING KOT PUNCH */}
       {selectedTable && (
-        <div className="flex-1 flex flex-col bg-gray-50 max-w-4xl mx-auto w-full pb-28">
+        <div className="flex-1 flex flex-col bg-gray-50 max-w-4xl mx-auto w-full pb-56">
           {/* Table Header Bar */}
           <div className="bg-white border-b border-gray-200 p-2.5 sm:p-3.5 px-3 sm:px-4 sticky top-14 z-30 flex flex-wrap items-center justify-between gap-2 shadow-xs">
             <div className="flex items-center gap-2 min-w-0">
@@ -1175,12 +1187,12 @@ export default function CaptainPortal() {
                   </div>
                 ) : (
                   filteredMenuItems.map(item => {
-                  const qtyInCart = Object.values(cart).filter(entry => String(entry.item.id) === String(item.id)).reduce((sum, entry) => sum + entry.qty, 0);
+                  const qtyInCart = cart[item._cartKey || String(item.id)]?.qty || 0;
                   const nameChoices = getMenuNameChoices(item.name);
 
                   return (
                     <div
-                      key={item.id}
+                      key={item._cartKey || item.id}
                       className={`p-3 rounded-xl border flex items-center justify-between transition-all ${
                         qtyInCart > 0
                           ? "bg-amber-50/60 border-[#A18D6D] ring-1 ring-[#A18D6D]"
@@ -1317,6 +1329,17 @@ export default function CaptainPortal() {
                   {cartItems.map(({ item, qty }) => (
                     <div key={item._cartKey || item.id} className="flex items-center justify-between gap-2 py-1.5 text-xs">
                       <span className="font-semibold text-zinc-800 truncate flex-1">{qty}x {item.name}</span>
+                      <input
+                        type="text"
+                        placeholder="Note..."
+                        value={item.note || ""}
+                        onChange={e => {
+                          const note = e.target.value;
+                          const key = item._cartKey || String(item.id);
+                          setCart(prev => prev[key] ? { ...prev, [key]: { ...prev[key], item: { ...prev[key].item, note } } } : prev);
+                        }}
+                        className="w-20 px-1.5 py-0.5 bg-amber-50 border border-amber-200 rounded text-[10px] text-zinc-800 focus:outline-none"
+                      />
                       <span className="font-mono font-bold text-zinc-700 shrink-0">₹{Math.round(Number(item.price) * qty * 100) / 100}</span>
                       <div className="flex items-center gap-1 shrink-0">
                         <button
