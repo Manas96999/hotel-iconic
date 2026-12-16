@@ -134,7 +134,7 @@ export async function POST(req: Request) {
       if (!isOwner && !isPos && !(await isCashierAuthorized(req))) {
         return fail('Only the owner or cashier / POS counter can edit a settled bill.', 403);
       }
-    } else if (isAuthorizedStaff && !isOwner && dbOrders.some((o: any) => o.status === 'completed') && !(status === 'completed' && !newTableNumber)) {
+    } else if (isAuthorizedStaff && !isOwner && dbOrders.some((o: any) => o.status === 'completed') && !(status === 'completed' && !newTableNumber) && !(status === 'archived' && (isPos || await isCashierAuthorized(req)))) {
       return fail('This bill is already settled. Only the owner can change a settled bill.', 403);
     }
 
