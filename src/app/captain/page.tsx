@@ -42,7 +42,7 @@ const DEFAULT_CAPTAINS = [
 ];
 
 // Quick-add favourites: resolved against the live menu by exact name so price/veg tag are always real
-const TOP_RUNNER_NAMES = ["Mineral Water", "Butter Roti", "Butter Naan / Paratha / Kulcha", "Dal Tadka", "Paneer Butter Masala", "Jeera Rice (Full)", "Chicken Biryani", "Chicken Chilly", "Masala Papad", "Gulab Jamun"];
+const TOP_RUNNER_NAMES = ["Mineral Water", "Butter Roti", "Butter Naan", "Butter Paratha", "Butter Kulcha", "Dal Tadka", "Paneer Butter Masala", "Jeera Rice (Full)", "Chicken Biryani", "Chicken Chilly", "Masala Papad", "Gulab Jamun"];
 
 export default function CaptainPortal() {
   const pay = usePayment();
