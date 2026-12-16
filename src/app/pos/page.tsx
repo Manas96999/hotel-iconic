@@ -3397,7 +3397,7 @@ export default function PetpoojaPOSPage() {
                     <div className="flex items-start justify-between border-b pb-2">
                       <div>
                         <span className="text-base font-black text-gray-900">
-                          {String(ord.table_number || '').match(/^(Swiggy|Zomato|Takeaway)/i) ? ord.table_number : `Table ${ord.table_number}`}
+                          {String(ord.table_number || '').match(/^(Swiggy|Zomato|Takeaway)/i) ? ord.table_number : formatPosTableLabel(ord.table_number, getSectionNameForTable(ord.table_number, sections))}
                         </span>
                         <div className="text-[10px] text-gray-400 font-mono">
                           KOT #{ord.order_number || ord.id} • {minsAgo}m ago
@@ -3561,7 +3561,7 @@ export default function PetpoojaPOSPage() {
                           <tr key={ord.id} className="hover:bg-gray-50 transition">
                             <td className="p-2.5 font-mono font-bold text-gray-900">#{ord.order_number || ord.id}</td>
                             <td className="p-2.5 font-medium text-gray-800">
-                              {String(ord.table_number || '').match(/^(Swiggy|Zomato|Takeaway)/i) ? ord.table_number : `Table ${ord.table_number}`}
+                              {String(ord.table_number || '').match(/^(Swiggy|Zomato|Takeaway)/i) ? ord.table_number : formatPosTableLabel(ord.table_number, getSectionNameForTable(ord.table_number, sections))}
                             </td>
                             <td className="p-2.5 text-gray-500 font-mono">{timeStr}</td>
                             <td className="p-2.5">
