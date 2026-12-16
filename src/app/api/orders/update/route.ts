@@ -28,7 +28,7 @@ const ALLOWED_STATUSES = [
   'confirmed_reservation',
 ];
 
-const META_ITEM_IDS = new Set(['NOTE', 'SETTLEMENT_INFO', 'PAYMENT_METHOD', 'CUSTOMER_INFO', 'RESERVATION_DETAILS']);
+const META_ITEM_IDS = new Set(['NOTE', 'SETTLEMENT_INFO', 'PAYMENT_METHOD', 'CUSTOMER_INFO', 'RESERVATION_DETAILS', 'DUE_PAYMENT']);
 const GST_RATE = 0.05;
 const SERVICE_CHARGE_RATE = 0.05;
 const DB_TIMEOUT_MS = 8000;
@@ -235,6 +235,7 @@ export async function POST(req: Request) {
 
       // Collect existing metadata and old item quantities for inventory delta
       let existingSInfo: any = null;
+      let existingDueMeta: any = null;
       let existingPhone: string | null = null;
       let existingPayMethod: string | null = null;
       const existingNotes: any[] = [];
@@ -244,6 +245,7 @@ export async function POST(req: Request) {
         for (const it of parseItems(ord.items)) {
           if (!it) continue;
           if (it.id === 'SETTLEMENT_INFO' && !existingSInfo) existingSInfo = it;
+          else if (it.id === 'DUE_PAYMENT' && !existingDueMeta) existingDueMeta = it;
           else if (it.id === 'PAYMENT_METHOD' && it.method && !existingPayMethod) existingPayMethod = it.method;
           else if (it.id === 'CUSTOMER_INFO' && it.phone && !existingPhone) existingPhone = String(it.phone);
           else if (it.id === 'NOTE') existingNotes.push(it);
@@ -346,8 +348,47 @@ export async function POST(req: Request) {
         split_upi: cleanSplitUpi,
       };
 
+      let targetStatus = 'completed';
+      let updatedDueMeta: any = null;
+      if (existingDueMeta) {
+        updatedDueMeta = {
+          ...existingDueMeta,
+          subtotal,
+          discount: cleanDiscount,
+          gst,
+          service_charge: cleanServiceCharge,
+          ac_charge: cleanAc,
+          total_amount: grandTotal,
+          payments: Array.isArray(existingDueMeta.payments) ? existingDueMeta.payments.map((p: any) => ({ ...p })) : [],
+        };
+        const pIdx = editSettledBill.duePaymentIndex !== undefined && Number.isInteger(Number(editSettledBill.duePaymentIndex))
+          ? Number(editSettledBill.duePaymentIndex)
+          : updatedDueMeta.payments.length - 1;
+        const editedPaidAmt = editSettledBill.duePaidAmount !== undefined
+          ? Math.max(0, Math.round(Number(editSettledBill.duePaidAmount) || 0))
+          : undefined;
+        const editedDueMethod = cleanPaymentMethod === 'UPI' ? 'UPI' : 'CASH';
+        if (pIdx >= 0 && pIdx < updatedDueMeta.payments.length) {
+          updatedDueMeta.payments[pIdx] = {
+            ...updatedDueMeta.payments[pIdx],
+            ...(editedPaidAmt !== undefined ? { amount: editedPaidAmt } : {}),
+            method: editedDueMethod,
+          };
+        } else if (editedPaidAmt !== undefined && editedPaidAmt > 0) {
+          updatedDueMeta.payments.push({ amount: editedPaidAmt, method: editedDueMethod, created_at: new Date().toISOString() });
+        }
+        const totalDuePaid = updatedDueMeta.payments.reduce((s: number, p: any) => s + Math.max(0, Number(p?.amount) || 0), 0);
+        updatedDueMeta.paid_amount = totalDuePaid;
+        updatedDueMeta.amount = Math.max(0, grandTotal - totalDuePaid);
+        targetStatus = updatedDueMeta.amount > 0 ? 'due' : 'paid';
+        if (targetStatus === 'paid' && !updatedDueMeta.paid_on) {
+          updatedDueMeta.paid_on = new Date().toISOString();
+        }
+      }
+
       const sharedMeta = [
-        newSettlementInfo,
+        ...(targetStatus === 'completed' || targetStatus === 'paid' ? [newSettlementInfo] : []),
+        ...(updatedDueMeta ? [updatedDueMeta] : []),
         { id: 'PAYMENT_METHOD', method: cleanPaymentMethod },
         ...(existingPhone ? [{ id: 'CUSTOMER_INFO', phone: existingPhone }] : []),
       ];
@@ -357,7 +398,7 @@ export async function POST(req: Request) {
       const { data: updatedPrimary, error: primaryErr } = await withTimeout(
         () => supabase
           .from('orders')
-          .update({ status: 'completed', total_amount: subtotal, items: JSON.stringify(primaryItems) })
+          .update({ status: targetStatus, total_amount: subtotal, items: JSON.stringify(primaryItems) })
           .eq('id', primaryOrd.id)
           .select()
           .single(),
@@ -369,7 +410,7 @@ export async function POST(req: Request) {
         const { error: secErr } = await withTimeout(
           () => supabase
             .from('orders')
-            .update({ status: 'completed', total_amount: 0, items: JSON.stringify(sharedMeta) })
+            .update({ status: targetStatus, total_amount: 0, items: JSON.stringify(sharedMeta) })
             .eq('id', secondaryOrd.id),
           DB_TIMEOUT_MS
         );

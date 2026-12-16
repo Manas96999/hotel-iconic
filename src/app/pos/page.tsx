@@ -220,6 +220,7 @@ export default function PetpoojaPOSPage() {
     serviceCharge: boolean;
     paymentMethod: 'CASH' | 'UPI' | 'SWIGGY' | 'ZOMATO' | 'SPLIT';
     splitCash: number;
+    duePaidAmount?: number;
     search: string;
     saving: boolean;
   }>({
@@ -590,6 +591,8 @@ export default function PetpoojaPOSPage() {
             dueDiscount: Number(meta.discount || 0),
             dueGst: Number(meta.gst || 0),
             dueServiceCharge: Number(meta.service_charge || 0),
+            dueAcCharge: Number(meta.ac_charge || 0),
+            duePaymentIndex: idx,
             paidAmount: paidAmt,
             payMode: String(p?.method || 'CASH').toUpperCase(),
             settledTime: p.created_at,
@@ -1658,13 +1661,14 @@ export default function PetpoojaPOSPage() {
       isOpen: true,
       ord,
       items: Array.from(mergedMap.values()),
-      discount: Number(fin.discount || 0),
-      acCharge: Number(fin.acCharge || 0) > 0,
-      serviceCharge: Number(fin.serviceCharge || 0) > 0,
+      discount: ord.isDuePaymentEvent ? Number(ord.dueDiscount || 0) : Number(fin.discount || 0),
+      acCharge: ord.isDuePaymentEvent ? Number(ord.dueAcCharge || 0) > 0 : Number(fin.acCharge || 0) > 0,
+      serviceCharge: ord.isDuePaymentEvent ? Number(ord.dueServiceCharge || 0) > 0 : Number(fin.serviceCharge || 0) > 0,
       paymentMethod: payMethod,
       splitCash: payMethod === 'SPLIT'
         ? Number(fin.splitCash ?? Math.round(fin.grandTotal / 2))
         : (payMethod === 'CASH' ? fin.grandTotal : 0),
+      duePaidAmount: ord.isDuePaymentEvent ? Number(ord.paidAmount || 0) : undefined,
       search: '',
       saving: false,
     });
@@ -1695,6 +1699,10 @@ export default function PetpoojaPOSPage() {
             serviceCharge: editBillModal.serviceCharge ? 1 : 0,
             paymentMethod: editBillModal.paymentMethod,
             splitCash: editBillModal.paymentMethod === 'SPLIT' ? editBillModal.splitCash : undefined,
+            ...(editBillModal.ord.isDuePaymentEvent ? {
+              duePaymentIndex: editBillModal.ord.duePaymentIndex,
+              duePaidAmount: editBillModal.duePaidAmount,
+            } : {}),
           },
         }),
       });
@@ -3723,9 +3731,15 @@ export default function PetpoojaPOSPage() {
                               </span>
                             </td>
                             <td className="p-2.5 text-right space-x-1.5 whitespace-nowrap">
-                              {ord.isDuePaymentEvent ? (
-                                <button
-                                  onClick={() => {
+                              <button
+                                onClick={() => openEditSettledBillModal(ord)}
+                                className="px-2 py-1 bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold rounded-lg text-[10px] inline-flex items-center gap-1 shadow-2xs"
+                              >
+                                <Pencil size={12} /> Edit
+                              </button>
+                              <button
+                                onClick={() => {
+                                  if (ord.isDuePaymentEvent) {
                                     printOfficialInvoice(
                                       ord.table_number,
                                       ord.allOrders || [ord],
@@ -3736,34 +3750,21 @@ export default function PetpoojaPOSPage() {
                                       ord.dueBillTotal,
                                       fin.payMode
                                     );
-                                  }}
-                                  className="px-2 py-1 bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold rounded-lg text-[10px] inline-flex items-center gap-1 shadow-2xs"
-                                >
-                                  <Printer size={12} /> Reprint
-                                </button>
-                              ) : (
-                                <>
-                              <button
-                                onClick={() => openEditSettledBillModal(ord)}
-                                className="px-2 py-1 bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold rounded-lg text-[10px] inline-flex items-center gap-1 shadow-2xs"
-                              >
-                                <Pencil size={12} /> Edit
-                              </button>
-                              <button
-                                onClick={() => {
-                                  printOfficialInvoice(
-                                    ord.table_number, 
-                                    ord.allOrders || [ord], 
-                                    fin.subtotal, 
-                                    fin.discount, 
-                                    fin.gst, 
-                                    fin.serviceCharge, 
-                                    fin.grandTotal, 
-                                    fin.payMode,
-                                    fin.payMode === 'SPLIT' && fin.splitCash !== undefined
-                                      ? { cash: Number(fin.splitCash), upi: Number(fin.splitUpi ?? Math.max(0, fin.grandTotal - Number(fin.splitCash))) }
-                                      : undefined
-                                  );
+                                  } else {
+                                    printOfficialInvoice(
+                                      ord.table_number, 
+                                      ord.allOrders || [ord], 
+                                      fin.subtotal, 
+                                      fin.discount, 
+                                      fin.gst, 
+                                      fin.serviceCharge, 
+                                      fin.grandTotal, 
+                                      fin.payMode,
+                                      fin.payMode === 'SPLIT' && fin.splitCash !== undefined
+                                        ? { cash: Number(fin.splitCash), upi: Number(fin.splitUpi ?? Math.max(0, fin.grandTotal - Number(fin.splitCash))) }
+                                        : undefined
+                                    );
+                                  }
                                 }}
                                 className="px-2 py-1 bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold rounded-lg text-[10px] inline-flex items-center gap-1 shadow-2xs"
                               >
@@ -3793,8 +3794,6 @@ export default function PetpoojaPOSPage() {
                               >
                                 Delete
                               </button>
-                                </>
-                              )}
                             </td>
                           </tr>
                         );
@@ -4039,6 +4038,18 @@ export default function PetpoojaPOSPage() {
 
                     {/* Discount & Toggles */}
                     <div className="bg-gray-50 p-3 rounded-2xl border border-gray-200 space-y-2">
+                      {editBillModal.ord.isDuePaymentEvent && (
+                        <div className="flex items-center justify-between gap-2 pb-2 border-b border-gray-200">
+                          <label className="text-xs font-bold text-amber-800">Due Paid Amount (₹)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={editBillModal.duePaidAmount ?? 0}
+                            onChange={e => setEditBillModal(prev => ({ ...prev, duePaidAmount: Math.max(0, Number(e.target.value) || 0) }))}
+                            className="w-28 px-2.5 py-1.5 rounded-lg border border-amber-300 font-mono text-xs font-bold text-right bg-white"
+                          />
+                        </div>
+                      )}
                       <div className="flex items-center justify-between gap-2">
                         <label className="text-xs font-bold text-gray-700">Flat Discount (₹)</label>
                         <input
