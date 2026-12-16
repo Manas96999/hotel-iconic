@@ -32,60 +32,60 @@ jobs:
           distribution: 'zulu'
           java-version: '21'
 
-      - name: Build Bliss POS App
+      - name: Build Iconic POS App
         run: |
           node scripts/configure-app.js pos
           npx cap sync android
           cd android
           chmod +x ./gradlew
           ./gradlew assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk "../White Bliss-POS.apk"
-          cp app/build/outputs/apk/debug/app-debug.apk ../Bliss-POS.apk
+          cp app/build/outputs/apk/debug/app-debug.apk "../Hotel Iconic-POS.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk ../Iconic-POS.apk
           cd ..
 
-      - name: Build Bliss Captain App
+      - name: Build Iconic Captain App
         run: |
           node scripts/configure-app.js captain
           npx cap sync android
           cd android
           chmod +x ./gradlew
           ./gradlew assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk "../White Bliss-Captain.apk"
-          cp app/build/outputs/apk/debug/app-debug.apk ../Bliss-Captain.apk
+          cp app/build/outputs/apk/debug/app-debug.apk "../Hotel Iconic-Captain.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk ../Iconic-Captain.apk
           cd ..
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: hotel-white-bliss-apks
+          name: hotel-iconic-apks
           path: |
-            White Bliss-POS.apk
-            White Bliss-Captain.apk
-            Bliss-POS.apk
-            Bliss-Captain.apk
+            Hotel Iconic-POS.apk
+            Hotel Iconic-Captain.apk
+            Iconic-POS.apk
+            Iconic-Captain.apk
 
       - name: Create GitHub Release with Both APKs
         uses: softprops/action-gh-release@v2
         if: github.ref == 'refs/heads/main'
         with:
           tag_name: v1.0.${{ github.run_number }}
-          name: "Hotel White Bliss v1.0.${{ github.run_number }} (POS & Captain)"
+          name: "Hotel Iconic v1.0.${{ github.run_number }} (POS & Captain)"
           body: |
-            ### 🏨 Hotel White Bliss — Dedicated Android APKs
+            ### 🏨 Hotel Iconic — Dedicated Android APKs
             
-            1. **📱 Bliss Captain (Waiters & Stewards App)**
-               - File: `White Bliss-Captain.apk`
+            1. **📱 Iconic Captain (Waiters & Stewards App)**
+               - File: `Hotel Iconic-Captain.apk`
                - Opens directly to: `/captain`
                - Features: Table floor layout, live KOT punching, table shifting, cashier alerts, and table-side cash/UPI settlement.
             
-            2. **🖥️ Bliss POS (Cashier Counter App)**
-               - File: `White Bliss-POS.apk`
+            2. **🖥️ Iconic POS (Cashier Counter App)**
+               - File: `Hotel Iconic-POS.apk`
                - Opens directly to: `/pos`
                - Features: Central POS terminal, live kitchen monitor, cash tender calculator, dynamic counter UPI QR, split payments, 80mm GST printing, Day Register.
           files: |
-            White Bliss-POS.apk
-            White Bliss-Captain.apk
-            Bliss-POS.apk
-            Bliss-Captain.apk
+            Hotel Iconic-POS.apk
+            Hotel Iconic-Captain.apk
+            Iconic-POS.apk
+            Iconic-Captain.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

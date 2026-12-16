@@ -7,14 +7,14 @@ const target = (process.argv[2] || 'pos').toLowerCase();
 const configs = {
   pos: {
     appId: 'com.hotelwhitebliss.pos',
-    appName: 'Bliss POS',
+    appName: 'Iconic POS',
     url: 'https://food-qr-gilt.vercel.app/pos',
     scheme: 'com.hotelwhitebliss.pos',
     iconSrc: 'icon-pos-512.png'
   },
   captain: {
     appId: 'com.hotelwhitebliss.captain',
-    appName: 'Bliss Captain',
+    appName: 'Iconic Captain',
     url: 'https://food-qr-gilt.vercel.app/captain',
     scheme: 'com.hotelwhitebliss.captain',
     iconSrc: 'icon-captain-512.png'
