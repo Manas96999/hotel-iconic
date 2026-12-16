@@ -216,6 +216,17 @@ export default function PetpoojaPOSPage() {
     saving: false,
   });
 
+  // Tracks pending qty/cancel modifications per table for manual MODIFIED/UPDATED KOT printing
+  const [pendingKotMods, setPendingKotMods] = useState<
+    Record<
+      string,
+      {
+        orderNumber: string | number;
+        changes: Record<string, { name: string; price: number; oldQty: number; newQty: number; note?: string }>;
+      }
+    >
+  >({});
+
   // Manager PIN Security Modal for Admin Back-Office
   const [isAdminPinModalOpen, setIsAdminPinModalOpen] = useState(false);
   const [adminPinInput, setAdminPinInput] = useState("");
@@ -750,11 +761,15 @@ export default function PetpoojaPOSPage() {
     items: any[],
     notes: string,
     captain: string,
+    kotType: "normal" | "running" | "modified" = "normal",
   ) => {
     const kotItems = (items || []).map((cartItem: any) => ({
       name: String(cartItem.item?.name || cartItem.name || "Item"),
-      qty: Number(cartItem.qty || 1),
+      qty: Number(cartItem.qty ?? 1),
       price: Number(cartItem.item?.price ?? cartItem.price ?? 0),
+      note: cartItem.note ? String(cartItem.note) : undefined,
+      oldQty: cartItem.oldQty !== undefined ? Number(cartItem.oldQty) : undefined,
+      modified: Boolean(cartItem.modified),
     }));
 
     await dispatchKitchenKotPrint(
@@ -766,10 +781,84 @@ export default function PetpoojaPOSPage() {
         captain,
         timestamp: new Date().toISOString(),
         returnPath: "/pos",
+        kotType,
       },
       "kot",
       orderId,
     );
+  };
+
+  const handlePrintModifiedKot = async (
+    tableNumber: string,
+    ordersList: any[],
+    mergedItems: Array<{ name: string; price: number; qty: number; note?: string }>,
+  ) => {
+    const pending = pendingKotMods[tableNumber];
+    const changes = pending?.changes || {};
+    const seenKeys = new Set<string>();
+
+    const kotItems = mergedItems.map((it) => {
+      const key = `${it.name}::${it.price}`;
+      seenKeys.add(key);
+      const ch = changes[key];
+      if (ch && ch.oldQty !== it.qty) {
+        return {
+          name: it.name,
+          qty: it.qty,
+          price: it.price,
+          note: it.note || undefined,
+          oldQty: ch.oldQty,
+          modified: true,
+        };
+      }
+      return {
+        name: it.name,
+        qty: it.qty,
+        price: it.price,
+        note: it.note || undefined,
+      };
+    });
+
+    for (const [key, ch] of Object.entries(changes)) {
+      if (!seenKeys.has(key) && ch.newQty === 0) {
+        kotItems.push({
+          name: ch.name,
+          qty: 0,
+          price: ch.price,
+          note: ch.note || undefined,
+          oldQty: ch.oldQty,
+          modified: true,
+        });
+      }
+    }
+
+    if (kotItems.length === 0) {
+      return toast.error("No items to print on Modified KOT");
+    }
+
+    const orderNum =
+      pending?.orderNumber ||
+      ordersList[ordersList.length - 1]?.order_number ||
+      ordersList[0]?.order_number ||
+      "-";
+    const captainName = ordersList[ordersList.length - 1]?.captain_name || selectedCaptain || "";
+
+    await printKOTSlip(
+      tableNumber,
+      orderNum,
+      `MOD-${tableNumber}-${Date.now()}`,
+      kotItems,
+      "",
+      captainName,
+      "modified",
+    );
+
+    setPendingKotMods((prev) => {
+      const next = { ...prev };
+      delete next[tableNumber];
+      return next;
+    });
+    toast.success("Modified KOT printed!");
   };
 
   // 1. PUNCH KOT (Saves to Kitchen via secure backend API & alerts speech engine)
@@ -778,6 +867,7 @@ export default function PetpoojaPOSPage() {
     if (cartItems.length === 0) return toast.error("Please add at least 1 dish to punch KOT");
     if (isPunching) return;
 
+    const isRunningTable = Boolean(activeGroup && activeGroup.orders.length > 0);
     setIsPunching(true);
 
     const formattedItems = cartItems.map(c => ({
@@ -848,6 +938,7 @@ export default function PetpoojaPOSPage() {
             cartItems,
             cookingNotes,
             selectedCaptain,
+            isRunningTable ? "running" : "normal",
           );
         }
         clearPosKotIntent(idemKey);
@@ -926,6 +1017,12 @@ export default function PetpoojaPOSPage() {
       if (!data.success) throw new Error(data.message || 'Failed to mark as paid');
 
       toast.success(`Table ${tableNumber} Settled & Marked Available!`, { icon: "✅" });
+      setPendingKotMods((prev) => {
+        if (!prev[tableNumber]) return prev;
+        const next = { ...prev };
+        delete next[tableNumber];
+        return next;
+      });
       setSelectedTable(null);
       resetCart();
       setDiscountPercent(0);
@@ -2454,50 +2551,106 @@ export default function PetpoojaPOSPage() {
                 <div className="flex-1 p-3 overflow-y-auto space-y-3 bg-gray-50/50">
                   
                   {/* 1. RUNNING KOTs (If already sent to kitchen) */}
-                  {activeGroup && activeGroup.orders.length > 0 && (
-                    <div className="bg-white p-2.5 rounded-2xl border border-blue-200 shadow-xs space-y-2">
-                      <div className="flex items-center justify-between text-xs font-black text-blue-900 border-b border-gray-100 pb-1">
-                        <span className="flex items-center gap-1">
-                          <Utensils size={13} className="text-blue-600" />
-                          Running in Kitchen ({activeGroup.orders.length} KOTs)
-                        </span>
-                        <span className="font-mono text-blue-950 font-bold">₹{activeGroup.total}</span>
-                      </div>
+                  {activeGroup && activeGroup.orders.length > 0 && (() => {
+                    const merged = new Map<string, { name: string; price: number; qty: number; note?: string; lastOrdId: number; lastOrdStatus: string; lastOrdNumber: string | number; lastItemId: string; lastItemQty: number }>();
+                    for (const ord of activeGroup.orders) {
+                      let items: any[] = [];
+                      try { items = typeof ord.items === "string" ? JSON.parse(ord.items) : ord.items; } catch {}
+                      if (!Array.isArray(items)) continue;
+                      for (const it of items) {
+                        if (it.id === "NOTE") continue;
+                        const name = String(it.name || "Item");
+                        const price = Number(it.price || 0);
+                        const qty = Number(it.qty || 1);
+                        const note = it.note ? String(it.note) : "";
+                        const key = `${name}::${price}`;
+                        const existing = merged.get(key);
+                        if (existing) {
+                          existing.qty = roundQty(existing.qty + qty);
+                          if (note) existing.note = existing.note ? `${existing.note}, ${note}` : note;
+                          existing.lastOrdId = ord.id;
+                          existing.lastOrdStatus = ord.status;
+                          existing.lastOrdNumber = ord.order_number;
+                          existing.lastItemId = String(it.id);
+                          existing.lastItemQty = qty;
+                        } else {
+                          merged.set(key, {
+                            name,
+                            price,
+                            qty,
+                            note,
+                            lastOrdId: ord.id,
+                            lastOrdStatus: ord.status,
+                            lastOrdNumber: ord.order_number,
+                            lastItemId: String(it.id),
+                            lastItemQty: qty,
+                          });
+                        }
+                      }
+                    }
+                    const mergedList = Array.from(merged.values());
+                    const modCount = Object.keys(pendingKotMods[selectedTable!]?.changes || {}).length;
 
-                      <div className="space-y-1 max-h-40 overflow-y-auto bg-blue-50/40 p-2 rounded-xl">
-                        {(() => {
-                          const merged = new Map<string, { name: string; price: number; qty: number; lastOrdId: number; lastOrdStatus: string; lastItemId: string; lastItemQty: number }>();
-                          for (const ord of activeGroup.orders) {
-                            let items: any[] = [];
-                            try { items = typeof ord.items === "string" ? JSON.parse(ord.items) : ord.items; } catch {}
-                            if (!Array.isArray(items)) continue;
-                            for (const it of items) {
-                              if (it.id === "NOTE") continue;
-                              const name = String(it.name || "Item");
-                              const price = Number(it.price || 0);
-                              const qty = Number(it.qty || 1);
-                              const key = `${name}::${price}`;
-                              const existing = merged.get(key);
-                              if (existing) {
-                                existing.qty = roundQty(existing.qty + qty);
-                                existing.lastOrdId = ord.id;
-                                existing.lastOrdStatus = ord.status;
-                                existing.lastItemId = String(it.id);
-                                existing.lastItemQty = qty;
-                              } else {
-                                merged.set(key, {
-                                  name,
-                                  price,
-                                  qty,
-                                  lastOrdId: ord.id,
-                                  lastOrdStatus: ord.status,
-                                  lastItemId: String(it.id),
-                                  lastItemQty: qty,
-                                });
-                              }
-                            }
-                          }
-                          return Array.from(merged.values()).map((it, idx) => (
+                    const recordModification = (
+                      it: { name: string; price: number; qty: number; note?: string; lastOrdNumber: string | number; lastItemQty: number },
+                      mode: "minus" | "cancel",
+                    ) => {
+                      if (!selectedTable) return;
+                      const key = `${it.name}::${it.price}`;
+                      const delta = mode === "minus" ? 1 : it.lastItemQty;
+                      const nextQty = Math.max(0, roundQty(it.qty - delta));
+                      setPendingKotMods((prev) => {
+                        const existingTable = prev[selectedTable] || {
+                          orderNumber: it.lastOrdNumber,
+                          changes: {},
+                        };
+                        const prevChange = existingTable.changes[key];
+                        return {
+                          ...prev,
+                          [selectedTable]: {
+                            orderNumber: it.lastOrdNumber || existingTable.orderNumber,
+                            changes: {
+                              ...existingTable.changes,
+                              [key]: {
+                                name: it.name,
+                                price: it.price,
+                                oldQty: prevChange ? prevChange.oldQty : it.qty,
+                                newQty: nextQty,
+                                note: it.note || prevChange?.note,
+                              },
+                            },
+                          },
+                        };
+                      });
+                    };
+
+                    return (
+                      <div className="bg-white p-2.5 rounded-2xl border border-blue-200 shadow-xs space-y-2">
+                        <div className="flex items-center justify-between gap-2 text-xs font-black text-blue-900 border-b border-gray-100 pb-1">
+                          <span className="flex items-center gap-1">
+                            <Utensils size={13} className="text-blue-600" />
+                            Running in Kitchen ({activeGroup.orders.length} KOTs)
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => selectedTable && handlePrintModifiedKot(selectedTable, activeGroup.orders, mergedList)}
+                              className={`flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black transition cursor-pointer ${
+                                modCount > 0
+                                  ? "bg-amber-500 hover:bg-amber-600 text-white shadow-xs"
+                                  : "bg-gray-100 hover:bg-gray-200 text-gray-700"
+                              }`}
+                              title="Print MODIFIED/UPDATED KOT slip"
+                            >
+                              <Printer size={11} />
+                              {modCount > 0 ? `Print Modified KOT (${modCount})` : "Modified KOT"}
+                            </button>
+                            <span className="font-mono text-blue-950 font-bold">₹{activeGroup.total}</span>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1 max-h-40 overflow-y-auto bg-blue-50/40 p-2 rounded-xl">
+                          {mergedList.map((it, idx) => (
                             <div key={idx} className="flex justify-between items-center text-gray-800 text-[11px] py-0.5">
                               <span>{it.qty}x {it.name}</span>
                               <span className="flex items-center gap-2">
@@ -2505,19 +2658,37 @@ export default function PetpoojaPOSPage() {
                                 <span className="flex items-center gap-1 shrink-0">
                                   <button title="Add 1 more (new KOT)" onClick={() => addToCart({ id: it.lastItemId, name: it.name, price: it.price })} className="w-5 h-5 rounded bg-emerald-100 text-emerald-800 font-black leading-none">+</button>
                                   {["received","pending","preparing","ready","served","billing"].includes(it.lastOrdStatus) && it.qty > 1 && (
-                                    <button title="Reduce quantity by 1" onClick={async () => { const r = await editOrderItem(it.lastOrdId, it.lastItemId, it.name, it.lastItemQty, 'minus'); r.message && toast(r.message); fetchOrders(); }} className="w-5 h-5 rounded bg-amber-100 text-amber-800 font-black leading-none">−</button>
+                                    <button
+                                      title="Reduce quantity by 1"
+                                      onClick={async () => {
+                                        const r = await editOrderItem(it.lastOrdId, it.lastItemId, it.name, it.lastItemQty, 'minus');
+                                        if (r.ok) recordModification(it, 'minus');
+                                        if (r.message) toast(r.message);
+                                        fetchOrders();
+                                      }}
+                                      className="w-5 h-5 rounded bg-amber-100 text-amber-800 font-black leading-none"
+                                    >−</button>
                                   )}
                                   {["received","pending","preparing","ready","served","billing"].includes(it.lastOrdStatus) && (
-                                    <button title="Cancel this item" onClick={async () => { const r = await editOrderItem(it.lastOrdId, it.lastItemId, it.name, it.lastItemQty, 'cancel'); r.message && toast(r.message); fetchOrders(); }} className="w-5 h-5 rounded bg-red-100 text-red-700 font-black leading-none">✕</button>
+                                    <button
+                                      title="Cancel this item"
+                                      onClick={async () => {
+                                        const r = await editOrderItem(it.lastOrdId, it.lastItemId, it.name, it.lastItemQty, 'cancel');
+                                        if (r.ok) recordModification(it, 'cancel');
+                                        if (r.message) toast(r.message);
+                                        fetchOrders();
+                                      }}
+                                      className="w-5 h-5 rounded bg-red-100 text-red-700 font-black leading-none"
+                                    >✕</button>
                                   )}
                                 </span>
                               </span>
                             </div>
-                          ));
-                        })()}
+                          ))}
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    );
+                  })()}
 
                   {/* 2. NEW ITEMS CART */}
                   <div className="bg-white p-2.5 rounded-2xl border border-[#e8e1d6] shadow-xs space-y-2">

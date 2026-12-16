@@ -24,7 +24,15 @@ import { Lock } from "lucide-react";
 import { DEFAULT_MENU_ITEMS } from "@/lib/defaultMenu";
 import { generateShortCode } from "@/lib/menuSource";
 import { getMenuNameChoices } from "@/lib/menuNameChoices";
-import { TableSection, DEFAULT_TABLE_SECTIONS, extractAllTableNumbers, getSectionNameForTable } from "@/lib/tableConfig";
+import {
+  TableSection,
+  DEFAULT_TABLE_SECTIONS,
+  compareTableCodes,
+  extractAllTableNumbers,
+  formatPosTableLabel,
+  getSectionNameForTable,
+  normalizeTableCodeForSection,
+} from "@/lib/tableConfig";
 
 const DEFAULT_CAPTAINS = [
   "Rahul (Lead Captain)",
@@ -210,6 +218,9 @@ export default function CaptainPortal() {
     }
   };
 
+  const getCaptainTableLabel = (tNum: string) =>
+    formatPosTableLabel(tNum, getSectionNameForTable(tNum, sections));
+
   // Group active orders by table
   const tableGroups: { [table: string]: any } = {};
   orders.forEach(order => {
@@ -230,14 +241,20 @@ export default function CaptainPortal() {
     }
   });
 
-  // Dynamic Dine-in Tables
+  // Dynamic Dine-in Tables (ordered identically to POS floor sections)
   const configuredTables = extractAllTableNumbers(sections);
   const activeOrderTables = Object.keys(tableGroups).filter(t => !t.match(/^(Swiggy|Zomato|Takeaway)/i));
   const allTableNumbers = Array.from(new Set([...configuredTables, ...activeOrderTables])).sort((a, b) => {
-    const numA = parseInt(a, 10);
-    const numB = parseInt(b, 10);
-    if (!isNaN(numA) && !isNaN(numB)) return numA - numB;
-    return a.localeCompare(b);
+    const sectionIndexA = sections.findIndex(section => section.tables?.includes(a));
+    const sectionIndexB = sections.findIndex(section => section.tables?.includes(b));
+    if (sectionIndexA !== sectionIndexB) {
+      if (sectionIndexA < 0) return 1;
+      if (sectionIndexB < 0) return -1;
+      return sectionIndexA - sectionIndexB;
+    }
+    const sectionA = sectionIndexA >= 0 ? sections[sectionIndexA] : getSectionNameForTable(a, sections);
+    const sectionB = sectionIndexB >= 0 ? sections[sectionIndexB] : getSectionNameForTable(b, sections);
+    return compareTableCodes(normalizeTableCodeForSection(a, sectionA), normalizeTableCodeForSection(b, sectionB));
   });
 
   const tablesList = allTableNumbers.map(tNum => {
@@ -248,16 +265,23 @@ export default function CaptainPortal() {
     }
     const sectionName = getSectionNameForTable(tNum, sections);
 
+    let elapsedMinutes = 0;
+    if (group?.startTime) {
+      const diffMs = Date.now() - new Date(group.startTime).getTime();
+      elapsedMinutes = Math.max(1, Math.floor(diffMs / 60000));
+    }
+
     return {
       tableNumber: tNum,
       status,
       group,
       sectionName,
       total: group ? group.total : 0,
+      elapsedMinutes,
       itemCount: group ? group.orders.reduce((acc: number, o: any) => {
         try {
           const parsed = typeof o.items === "string" ? JSON.parse(o.items) : o.items;
-          return acc + (Array.isArray(parsed) ? parsed.filter(i => i.id !== "NOTE").length : 0);
+          return acc + (Array.isArray(parsed) ? parsed.filter((i: any) => i.id !== "NOTE").length : 0);
         } catch (e) {
           return acc;
         }
@@ -447,7 +471,7 @@ export default function CaptainPortal() {
 
       const orderNumber = data.orderNumber || Math.floor(1000 + Math.random() * 9000);
 
-      toast.success(`KOT #${orderNumber} Punched for Table ${selectedTable}!`, {
+      toast.success(`KOT #${orderNumber} Punched for ${getCaptainTableLabel(selectedTable)}!`, {
         icon: "🚀",
         duration: 4000
       });
@@ -568,7 +592,7 @@ export default function CaptainPortal() {
       const data = await res.json();
       if (!data.success) throw new Error(data.message || 'Failed to shift table');
 
-      toast.success(`Table ${selectedTable} successfully shifted to Table ${targetShiftTable}!`, {
+      toast.success(`${getCaptainTableLabel(selectedTable)} successfully shifted to ${getCaptainTableLabel(targetShiftTable)}!`, {
         icon: "🔄"
       });
 
@@ -787,7 +811,7 @@ export default function CaptainPortal() {
                 <div className="flex flex-wrap items-center gap-1.5">
                   {callingTables.map(t => (
                     <span key={t} className="bg-amber-950 text-amber-200 px-2 py-0.5 rounded-lg text-xs font-bold font-mono">
-                      Table {t}
+                      {getCaptainTableLabel(t)}
                     </span>
                   ))}
                 </div>
@@ -798,108 +822,117 @@ export default function CaptainPortal() {
                     key={t}
                     onClick={() => {
                       dismissCall(t);
-                      toast.success(`Attending Table ${t}!`, { icon: '🏃‍♂️' });
+                      toast.success(`Attending ${getCaptainTableLabel(t)}!`, { icon: '🏃‍♂️' });
                     }}
                     className="bg-amber-950 hover:bg-black text-amber-100 px-3 py-1.5 rounded-xl text-xs font-bold transition active:scale-95 shadow-2xs"
                   >
-                    ✓ Attend Table {t}
+                    ✓ Attend {getCaptainTableLabel(t)}
                   </button>
                 ))}
               </div>
             </div>
           )}
 
-          {/* Tables Floor Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-            {filteredTables.map(t => {
-              const isFree = t.status === "FREE";
-              const isOccupied = t.status === "OCCUPIED";
-              const isBilling = t.status === "BILLING";
-              const isCalling = callingTables.includes(t.tableNumber);
+          {/* Tables Floor Grid (Grouped by Floor Section matching POS) */}
+          <div className="space-y-4">
+            {Array.from(
+              filteredTables.reduce((acc, t) => {
+                const sec = t.sectionName || "Other";
+                if (!acc.has(sec)) acc.set(sec, []);
+                acc.get(sec)!.push(t);
+                return acc;
+              }, new Map<string, typeof filteredTables>())
+            ).map(([secName, secTables]) => (
+              <div key={secName}>
+                <div className="text-[11px] font-black uppercase tracking-wider text-gray-700 bg-gray-200/80 px-2.5 py-1 rounded-lg mb-1.5 flex items-center justify-between">
+                  <span>{secName}</span>
+                  <span className="text-[10px] font-bold text-gray-500">{secTables.length}</span>
+                </div>
+                <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-1.5 sm:gap-2">
+                  {secTables.map(t => {
+                    const isFree = t.status === "FREE";
+                    const isOccupied = t.status === "OCCUPIED";
+                    const isBilling = t.status === "BILLING";
+                    const isCalling = callingTables.includes(t.tableNumber);
 
-              return (
-                <button
-                  key={t.tableNumber}
-                  onClick={() => {
-                    setSelectedTable(t.tableNumber);
-                    setCart({});
-                    setCookingNotes("");
-                    if (isCalling) {
-                      dismissCall(t.tableNumber);
-                    }
-                  }}
-                  className={`p-4 rounded-2xl border text-left flex flex-col justify-between transition-all active:scale-95 shadow-sm min-h-[110px] ${
-                    isCalling
-                      ? "bg-red-50 border-red-400 ring-2 ring-red-500 animate-bounce"
-                      : isBilling
-                      ? "bg-amber-50 border-amber-300 ring-2 ring-amber-400 animate-pulse"
-                      : isOccupied
-                      ? "bg-blue-50 border-blue-200 hover:border-blue-400"
-                      : "bg-white border-gray-200 hover:border-green-400"
-                  }`}
-                >
-                  <div className="flex items-start justify-between w-full">
-                    <div>
-                      <span className="text-lg font-black text-gray-900 block leading-tight">
-                        Table {t.tableNumber}
-                      </span>
-                      <span className="text-[10px] text-gray-400 font-medium block truncate max-w-[100px]">
-                        {t.sectionName}
-                      </span>
-                      {isFree && (
-                        <p className="text-[11px] font-medium text-emerald-700 mt-1 flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Available
-                        </p>
-                      )}
-                    </div>
-                    {isBilling && (
-                      <span className="text-[10px] font-semibold bg-amber-100 text-amber-900 border border-amber-300 px-2 py-0.5 rounded">
-                        BILL
-                      </span>
-                    )}
-                  </div>
+                    return (
+                      <button
+                        key={t.tableNumber}
+                        onClick={() => {
+                          setSelectedTable(t.tableNumber);
+                          setCart({});
+                          setCookingNotes("");
+                          if (isCalling) {
+                            dismissCall(t.tableNumber);
+                          }
+                        }}
+                        className={`relative p-2 rounded-xl border-2 text-left flex flex-col justify-between transition-all active:scale-[0.98] shadow-xs h-[86px] sm:h-[92px] overflow-hidden ${
+                          isCalling
+                            ? "bg-red-50 border-red-500 ring-2 ring-red-400 animate-pulse"
+                            : isBilling
+                            ? "bg-emerald-300 border-emerald-600 ring-2 ring-emerald-400 shadow-emerald-100"
+                            : isOccupied
+                            ? "bg-yellow-300 border-yellow-500 hover:bg-yellow-400/90 shadow-xs"
+                            : "bg-white border-gray-200 hover:border-gray-400"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between w-full gap-1">
+                          <div>
+                            <span className="text-sm sm:text-base font-black text-gray-900 font-mono leading-tight block">
+                              {formatPosTableLabel(t.tableNumber, t.sectionName)}
+                            </span>
+                            {isFree && !isCalling && (
+                              <div className="flex items-center gap-1 mt-0.5">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-700"></span>
+                                <span className="text-[9px] sm:text-[10px] font-bold text-emerald-950">Available</span>
+                              </div>
+                            )}
+                          </div>
 
-                  {isOccupied && (
-                    <div className="mt-2 pt-2 border-t border-blue-100 flex items-center justify-between text-xs">
-                      <div>
-                        <span className="font-semibold font-mono text-blue-900 text-sm">₹{t.total}</span>
-                        <span className="text-[10px] text-blue-600 block">{t.itemCount} Items</span>
-                      </div>
-                      <span className="text-[10px] font-semibold text-blue-700 bg-blue-100/70 px-2 py-0.5 rounded flex items-center gap-1">
-                        <Clock size={11} />
-                        {(() => {
-                          if (!t.startTime) return "Dining";
-                          const diff = Math.max(0, Math.floor((Date.now() - new Date(t.startTime).getTime()) / 60000));
-                          if (diff < 60) return `${diff}m`;
-                          return `${Math.floor(diff / 60)}h ${diff % 60}m`;
-                        })()}
-                      </span>
-                    </div>
-                  )}
+                          {isCalling ? (
+                            <span className="text-[8px] sm:text-[9px] font-extrabold uppercase bg-red-600 text-white px-1.5 py-0.5 rounded-full shadow-xs shrink-0">
+                              Call
+                            </span>
+                          ) : isBilling ? (
+                            <span className="text-[8px] sm:text-[9px] font-extrabold uppercase bg-emerald-700 text-white px-1.5 py-0.5 rounded-full shadow-xs shrink-0">
+                              Bill
+                            </span>
+                          ) : isOccupied ? (
+                            <span className="text-[8px] sm:text-[9px] font-bold uppercase bg-yellow-500 text-yellow-950 border border-yellow-600 px-1.5 py-0.5 rounded-full shrink-0">
+                              Dining
+                            </span>
+                          ) : null}
+                        </div>
 
-                  {isBilling && (
-                    <div className="mt-2 pt-2 border-t border-amber-200 flex items-center justify-between text-xs">
-                      <div>
-                        <span className="font-semibold font-mono text-amber-900 text-sm">₹{t.total}</span>
-                        <span className="text-[10px] text-amber-700 block">{t.itemCount} Items</span>
-                      </div>
-                      <span className="text-[10px] font-semibold text-amber-900 bg-amber-100 px-2 py-0.5 rounded flex items-center gap-1">
-                        <Clock size={11} />
-                        Bill Req
-                      </span>
-                    </div>
-                  )}
+                        {isOccupied && (
+                          <div className="my-0.5 px-1.5 py-0.5 bg-yellow-200/80 rounded-md border border-yellow-500/50">
+                            <div className="flex items-baseline justify-between leading-tight">
+                              <span className="text-[9px] text-yellow-950 font-bold">{t.itemCount} Items · {t.elapsedMinutes}m</span>
+                              <span className="text-xs font-black text-yellow-950 font-mono">₹{t.total}</span>
+                            </div>
+                          </div>
+                        )}
 
-                  {isFree && (
-                    <div className="mt-2 pt-2 border-t border-gray-100 text-right">
-                      <span className="text-[11px] font-medium text-emerald-700 flex items-center justify-end gap-1">
-                        Take Order <ChevronRight size={13} />
-                      </span>
-                    </div>
-                  )}
-                </button>
-              );
-            })}
+                        {isBilling && (
+                          <div className="my-0.5 px-1.5 py-0.5 bg-emerald-200/80 rounded-md border border-emerald-600/50">
+                            <div className="flex items-baseline justify-between leading-tight">
+                              <span className="text-[9px] text-emerald-950 font-bold">{t.itemCount} Items · Bill</span>
+                              <span className="text-xs font-black text-emerald-950 font-mono">₹{t.total}</span>
+                            </div>
+                          </div>
+                        )}
+
+                        {isFree && (
+                          <div className="flex items-center justify-end text-[9px] font-bold text-emerald-700">
+                            Take Order ›
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       )}
@@ -917,8 +950,8 @@ export default function CaptainPortal() {
                 <ArrowLeft size={20} />
               </button>
               <div className="min-w-0">
-                <h2 className="text-lg sm:text-xl font-black text-gray-900 flex items-center gap-1.5 whitespace-nowrap">
-                  <span>Table {selectedTable}</span>
+                <h2 className="text-lg sm:text-xl font-black text-gray-900 flex items-center gap-1.5 font-mono whitespace-nowrap">
+                  <span>{getCaptainTableLabel(selectedTable)}</span>
                   {selectedGroup ? (
                     <span className="text-[11px] bg-blue-100 text-blue-800 font-bold px-2 py-0.5 rounded-full whitespace-nowrap">
                       ₹{selectedGroup.total} Running
@@ -1350,10 +1383,10 @@ export default function CaptainPortal() {
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-sm animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl w-full max-w-sm p-6 space-y-4 shadow-2xl">
             <h3 className="font-bold text-lg text-gray-900 flex items-center gap-2">
-              <RotateCcw className="text-blue-600" /> Shift Table {selectedTable}
+              <RotateCcw className="text-blue-600" /> Shift {getCaptainTableLabel(selectedTable || "")}
             </h3>
             <p className="text-xs text-gray-500">
-              All active orders from Table {selectedTable} will be moved to the new table.
+              All active orders from {getCaptainTableLabel(selectedTable || "")} will be moved to the new table.
             </p>
 
             <div>
@@ -1366,7 +1399,7 @@ export default function CaptainPortal() {
                 <option value="">-- Choose Free Table --</option>
                 {tablesList.filter(t => t.status === "FREE").map(t => (
                   <option key={t.tableNumber} value={t.tableNumber}>
-                    Table {t.tableNumber} (🟢 Free)
+                    {formatPosTableLabel(t.tableNumber, t.sectionName)} • {t.sectionName} (🟢 Free)
                   </option>
                 ))}
               </select>
@@ -1399,7 +1432,7 @@ export default function CaptainPortal() {
               <div>
                 <div className="flex items-center gap-2">
                   <h3 className="font-black text-lg text-gray-900">
-                    Table {selectedTable} Bill Request
+                    {getCaptainTableLabel(selectedTable || "")} Bill Request
                   </h3>
                   {selectedGroup.requestedBill && (
                     <span className="text-[10px] font-extrabold uppercase bg-amber-100 text-amber-800 border border-amber-300 px-2 py-0.5 rounded-full">
@@ -1553,7 +1586,7 @@ export default function CaptainPortal() {
                           Option 1: Request Printed Bill Slip
                         </h4>
                         <p className="text-xs text-gray-600 leading-relaxed">
-                          Notify the cashier counter to generate and print the official thermal bill slip for Table {selectedTable}.
+                          Notify the cashier counter to generate and print the official thermal bill slip for {getCaptainTableLabel(selectedTable || "")}.
                         </p>
                       </div>
                     </div>

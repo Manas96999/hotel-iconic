@@ -359,6 +359,9 @@ export interface KotLineItem {
   name: string;
   qty: number;
   price: number;
+  note?: string;
+  oldQty?: number;
+  modified?: boolean;
 }
 
 export interface KotPayload {
@@ -369,6 +372,8 @@ export interface KotPayload {
   captain?: string;
   timestamp?: string;
   returnPath?: string;
+  kotType?: "normal" | "running" | "modified";
+  orderType?: string;
 }
 
 export interface FinalBillPayload {
@@ -401,6 +406,12 @@ function formatTableLabel(tableNumber: string): string {
   return `TABLE ${clean}`;
 }
 
+function formatPrintQty(qty: unknown): string {
+  const n = Number(qty);
+  if (!Number.isFinite(n)) return "0";
+  return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
+}
+
 function formatTimestamp(ts?: string): string {
   const d = ts ? new Date(ts) : new Date();
   if (isNaN(d.getTime())) {
@@ -415,6 +426,27 @@ function formatPrintQty(qty: unknown): string {
   return String(Math.round(num * 1000) / 1000);
 }
 
+function formatKotDateTime(ts?: string): string {
+  const d = ts ? new Date(ts) : new Date();
+  const valid = isNaN(d.getTime()) ? new Date() : d;
+  const dd = String(valid.getDate()).padStart(2, "0");
+  const mm = String(valid.getMonth() + 1).padStart(2, "0");
+  const yy = String(valid.getFullYear()).slice(-2);
+  const hh = String(valid.getHours()).padStart(2, "0");
+  const min = String(valid.getMinutes()).padStart(2, "0");
+  return `${dd}/${mm}/${yy} ${hh}:${min}`;
+}
+
+function resolveKotHeader(payload: KotPayload) {
+  const cleanTable = String(payload.tableNumber || "").trim();
+  const isDelivery = /^(Swiggy|Zomato|Takeaway)/i.test(cleanTable);
+  const orderType = payload.orderType || (isDelivery ? cleanTable : "Dine In");
+  const tableNoLine = isDelivery ? cleanTable : `Table No: ${cleanTable}`;
+  const dateTimeStr = formatKotDateTime(payload.timestamp);
+  const kotType = payload.kotType || "normal";
+  return { orderType, tableNoLine, dateTimeStr, kotType };
+}
+
 export function computeKotSubtotal(items: KotLineItem[]): number {
   return items.reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.qty) || 0), 0);
 }
@@ -427,30 +459,55 @@ export function computeKotSubtotal(items: KotLineItem[]): number {
  */
 export function buildKitchenKotHtml(payload: KotPayload): string {
   const tableLabel = formatTableLabel(payload.tableNumber);
-  const timeStr = formatTimestamp(payload.timestamp);
   const returnPath = payload.returnPath || "/pos";
+  const { orderType, tableNoLine, dateTimeStr, kotType } = resolveKotHeader(payload);
+
+  const headingTitle =
+    kotType === "modified"
+      ? "MODIFIED/UPDATED KOT"
+      : kotType === "running"
+        ? "Running Table"
+        : "*** KITCHEN KOT ***";
 
   const rows = payload.items
-    .map(
-      (item) => `
-      <div style="display:flex; justify-content:space-between; align-items:flex-start; font-size:15px; font-weight:800; padding:6px 0; border-bottom:1px dashed #999;">
-        <span style="flex:1; padding-right:8px;">${escapeHtml(item.name)}</span>
-        <span style="font-size:16px; white-space:nowrap;">x${escapeHtml(formatPrintQty(item.qty))}</span>
-      </div>`
-    )
+    .map((item) => {
+      const isMod = Boolean(item.modified || (typeof item.oldQty === "number" && item.oldQty !== item.qty));
+      const label = isMod
+        ? `${Number(item.qty) <= 0 ? "[Cancelled]" : "[Modified]"} ${item.name}`
+        : item.name;
+      const noteText = item.note ? escapeHtml(item.note) : "--";
+      return `
+      <tr style="border-bottom:1px dashed #ccc;">
+        <td style="padding:5px 4px 3px 0; font-size:13px; font-weight:800; vertical-align:top;">${escapeHtml(label)}</td>
+        <td style="padding:5px 4px 3px 4px; font-size:11px; color:#333; vertical-align:top; text-align:left;">${noteText}</td>
+        <td style="padding:5px 0 3px 4px; font-size:14px; font-weight:900; vertical-align:top; text-align:right; white-space:nowrap;">${escapeHtml(formatPrintQty(item.qty))}</td>
+      </tr>
+      ${
+        isMod && typeof item.oldQty === "number"
+          ? `
+      <tr style="border-bottom:1px dashed #999;">
+        <td style="padding:2px 4px 6px 10px; font-size:11px; font-weight:700;">Change<br/>Quantity</td>
+        <td style="padding:2px 4px 6px 4px; font-size:11px; font-weight:700;">Old<br/>${escapeHtml(formatPrintQty(item.oldQty))}</td>
+        <td style="padding:2px 0 6px 4px; font-size:11px; font-weight:900; text-align:right;">New<br/>${escapeHtml(formatPrintQty(item.qty))}</td>
+      </tr>`
+          : ""
+      }`;
+    })
     .join("");
 
   return `<!DOCTYPE html>
 <html>
   <head>
-    <title>KITCHEN KOT #${escapeHtml(payload.orderNumber)} - ${escapeHtml(tableLabel)}</title>
+    <title>${escapeHtml(headingTitle)} #${escapeHtml(payload.orderNumber)} - ${escapeHtml(tableLabel)}</title>
     <style>
       @page { margin: 0; size: 80mm auto; }
       @media print { .no-print { display: none !important; } }
       body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace; width: 72mm; margin: 0 auto; padding: 10px; font-size: 13px; color: #000; }
       .center { text-align: center; }
       .bold { font-weight: bold; }
-      .divider { border-bottom: 2px dashed #000; margin: 8px 0; }
+      .divider { border-bottom: 1.5px dashed #000; margin: 7px 0; }
+      table { width: 100%; border-collapse: collapse; }
+      th { font-size: 11px; font-weight: 800; text-align: left; padding: 4px 0; border-bottom: 1px dashed #000; }
     </style>
   </head>
   <body>
@@ -463,19 +520,24 @@ export function buildKitchenKotHtml(payload: KotPayload): string {
         Print Kitchen KOT
       </button>
     </div>
-    <div class="center bold" style="font-size:18px; letter-spacing: 1px;">*** KITCHEN KOT ***</div>
-    <div class="center bold" style="font-size:13px; margin-top:2px;">${escapeHtml(BRAND.upperName)}</div>
+    <div class="center bold" style="font-size:15px; letter-spacing: 0.4px;">${escapeHtml(headingTitle)}</div>
+    ${kotType === "modified" ? `<div class="center" style="font-size:11px; font-weight:700; margin-top:2px;">On ${escapeHtml(dateTimeStr)}</div>` : ""}
+    <div class="center" style="font-size:11px; margin-top:2px;">${escapeHtml(dateTimeStr)}</div>
+    <div class="center bold" style="font-size:14px; margin-top:2px;">KOT - ${escapeHtml(payload.orderNumber)}</div>
+    <div class="center bold" style="font-size:12px; margin-top:2px;">${escapeHtml(orderType)}</div>
+    <div class="center bold" style="font-size:14px; margin-top:2px;">${escapeHtml(tableNoLine)}</div>
+    ${kotType === "normal" ? `<div class="center" style="font-size:10px; color:#444; margin-top:2px;">${escapeHtml(BRAND.upperName)}${payload.captain ? ` • ${escapeHtml(payload.captain)}` : ""}</div>` : ""}
     <div class="divider"></div>
-    <div style="display:flex; justify-content:space-between; font-weight:900; font-size:16px;">
-      <span>${escapeHtml(tableLabel)}</span>
-      <span>KOT #${escapeHtml(payload.orderNumber)}</span>
-    </div>
-    <div style="display:flex; justify-content:space-between; font-size:11px; margin-top:4px; color:#333;">
-      <span>Time: ${escapeHtml(timeStr)}</span>
-      <span>${payload.captain ? `Captain: ${escapeHtml(payload.captain)}` : "Station: KITCHEN"}</span>
-    </div>
-    <div class="divider"></div>
-    <div style="margin: 6px 0;">${rows}</div>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:52%;">Item</th>
+          <th style="width:30%;">Special Note</th>
+          <th style="width:18%; text-align:right;">Qty.</th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
     ${
       payload.notes
         ? `
@@ -486,7 +548,7 @@ export function buildKitchenKotHtml(payload: KotPayload): string {
         : ""
     }
     <div class="divider"></div>
-    <div class="center" style="font-size:11px; font-weight:bold;">Kitchen Dispatch • No Prices</div>
+    <div class="center" style="font-size:10px; font-weight:bold;">Kitchen Dispatch • No Prices</div>
     <script>
       function handleBackOrClose() {
         try { if (window.opener && !window.opener.closed) { window.close(); return; } } catch(e) {}
@@ -517,17 +579,40 @@ export function buildKitchenKotHtml(payload: KotPayload): string {
  */
 export function buildBillingKotHtml(payload: KotPayload): string {
   const tableLabel = formatTableLabel(payload.tableNumber);
-  const timeStr = formatTimestamp(payload.timestamp);
   const returnPath = payload.returnPath || "/pos";
+  const { orderType, tableNoLine, dateTimeStr, kotType } = resolveKotHeader(payload);
+
+  const headingTitle =
+    kotType === "modified"
+      ? "MODIFIED/UPDATED KOT"
+      : kotType === "running"
+        ? "Running Table"
+        : "*** COUNTER KOT COPY ***";
 
   const rows = payload.items
     .map((item) => {
-      const qty = formatPrintQty(item.qty);
+      const qty = Number(item.qty) || 0;
+      const isMod = Boolean(item.modified || (typeof item.oldQty === "number" && item.oldQty !== item.qty));
+      const label = isMod
+        ? `${qty <= 0 ? "[Cancelled]" : "[Modified]"} ${item.name}`
+        : item.name;
+      const noteText = item.note ? escapeHtml(item.note) : "--";
       return `
-      <div style="display:flex; justify-content:space-between; align-items:flex-start; font-size:15px; font-weight:800; padding:6px 0; border-bottom:1px dashed #ccc;">
-        <span style="flex:1; padding-right:8px;">${escapeHtml(item.name)}</span>
-        <span style="font-size:16px; white-space:nowrap;">x${escapeHtml(qty)}</span>
-      </div>`;
+      <tr style="border-bottom:1px dashed #ccc;">
+        <td style="padding:5px 4px 3px 0; font-size:13px; font-weight:800; vertical-align:top;">${escapeHtml(label)}</td>
+        <td style="padding:5px 4px 3px 4px; font-size:11px; color:#333; vertical-align:top;">${noteText}</td>
+        <td style="padding:5px 0 3px 4px; font-size:14px; font-weight:900; vertical-align:top; text-align:right; white-space:nowrap;">${escapeHtml(formatPrintQty(qty))}</td>
+      </tr>
+      ${
+        isMod && typeof item.oldQty === "number"
+          ? `
+      <tr style="border-bottom:1px dashed #999;">
+        <td style="padding:2px 4px 6px 10px; font-size:11px; font-weight:700;">Change<br/>Quantity</td>
+        <td style="padding:2px 4px 6px 4px; font-size:11px; font-weight:700;">Old<br/>${escapeHtml(formatPrintQty(item.oldQty))}</td>
+        <td style="padding:2px 0 6px 4px; font-size:11px; font-weight:900; text-align:right;">New<br/>${escapeHtml(formatPrintQty(qty))}</td>
+      </tr>`
+          : ""
+      }`;
     })
     .join("");
 
@@ -541,7 +626,9 @@ export function buildBillingKotHtml(payload: KotPayload): string {
       body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace; width: 72mm; margin: 0 auto; padding: 10px; font-size: 12px; color: #000; }
       .center { text-align: center; }
       .bold { font-weight: bold; }
-      .divider { border-bottom: 2px dashed #000; margin: 8px 0; }
+      .divider { border-bottom: 1.5px dashed #000; margin: 7px 0; }
+      table { width: 100%; border-collapse: collapse; }
+      th { font-size: 11px; font-weight: 800; text-align: left; padding: 4px 0; border-bottom: 1px dashed #000; }
     </style>
   </head>
   <body>
@@ -554,19 +641,23 @@ export function buildBillingKotHtml(payload: KotPayload): string {
         Print Billing KOT
       </button>
     </div>
-    <div class="center bold" style="font-size:17px; letter-spacing: 0.5px;">*** COUNTER KOT COPY ***</div>
-    <div class="center bold" style="font-size:13px; margin-top:2px;">${escapeHtml(BRAND.upperName)}</div>
+    <div class="center bold" style="font-size:15px; letter-spacing: 0.4px;">${escapeHtml(headingTitle)}</div>
+    ${kotType === "modified" ? `<div class="center" style="font-size:11px; font-weight:700; margin-top:2px;">On ${escapeHtml(dateTimeStr)}</div>` : ""}
+    <div class="center" style="font-size:11px; margin-top:2px;">${escapeHtml(dateTimeStr)}</div>
+    <div class="center bold" style="font-size:14px; margin-top:2px;">KOT - ${escapeHtml(payload.orderNumber)}</div>
+    <div class="center bold" style="font-size:12px; margin-top:2px;">${escapeHtml(orderType)}</div>
+    <div class="center bold" style="font-size:14px; margin-top:2px;">${escapeHtml(tableNoLine)}</div>
     <div class="divider"></div>
-    <div style="display:flex; justify-content:space-between; font-weight:900; font-size:15px;">
-      <span>${escapeHtml(tableLabel)}</span>
-      <span>KOT #${escapeHtml(payload.orderNumber)}</span>
-    </div>
-    <div style="display:flex; justify-content:space-between; font-size:11px; margin-top:4px; color:#333;">
-      <span>Time: ${escapeHtml(timeStr)}</span>
-      <span>${payload.captain ? `Captain: ${escapeHtml(payload.captain)}` : "Station: BILLING"}</span>
-    </div>
-    <div class="divider"></div>
-    <div style="margin: 4px 0;">${rows}</div>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:52%;">Item</th>
+          <th style="width:30%;">Special Note</th>
+          <th style="width:18%; text-align:right;">Qty.</th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
     ${
       payload.notes
         ? `
@@ -600,27 +691,67 @@ export function buildBillingKotHtml(payload: KotPayload): string {
 </html>`;
 }
 
+function centerLine(text: string, width = 42): string {
+  const clean = text.trim();
+  if (clean.length >= width) return clean;
+  const pad = Math.floor((width - clean.length) / 2);
+  return " ".repeat(pad) + clean;
+}
+
+function formatEscPosKotItems(items: KotLineItem[]): string[] {
+  const out: string[] = [];
+  for (const item of items) {
+    const qtyNum = Number(item.qty) || 0;
+    const isMod = Boolean(item.modified || (typeof item.oldQty === "number" && item.oldQty !== item.qty));
+    const baseName = isMod
+      ? `${qtyNum <= 0 ? "[Cancelled]" : "[Modified]"} ${item.name}`
+      : item.name;
+    const note = (item.note || "--").slice(0, 12);
+    const qtyStr = formatPrintQty(qtyNum);
+    const namePart = baseName.slice(0, 22).padEnd(22);
+    const notePart = note.padEnd(13);
+    out.push(`${namePart} ${notePart} ${qtyStr.padStart(5)}`);
+    if (baseName.length > 22) {
+      out.push(`  ${baseName.slice(22, 60)}`);
+    }
+    if (isMod && typeof item.oldQty === "number") {
+      out.push(`  Change        Old        New`);
+      out.push(`  Quantity      ${formatPrintQty(item.oldQty).padEnd(10)} ${qtyStr}`);
+    }
+  }
+  return out;
+}
+
 /**
  * 80mm ESC/POS raw text payload for Kitchen Printer (NO prices, includes paper cut \x1D\x56\x00)
  */
 export function buildKitchenEscPosText(payload: KotPayload): string {
-  const tableLabel = formatTableLabel(payload.tableNumber);
-  const timeStr = formatTimestamp(payload.timestamp);
+  const { orderType, tableNoLine, dateTimeStr, kotType } = resolveKotHeader(payload);
+  const headingTitle =
+    kotType === "modified"
+      ? "MODIFIED/UPDATED KOT"
+      : kotType === "running"
+        ? "Running Table"
+        : "*** KITCHEN KOT ***";
+
   const lines = [
     "\x1B\x40", // ESC @ initialize printer
-    "       *** KITCHEN KOT ***",
-    `       ${BRAND.upperName}`,
+    centerLine(headingTitle),
+    ...(kotType === "modified" ? [centerLine(`On ${dateTimeStr}`)] : []),
+    centerLine(dateTimeStr),
+    centerLine(`KOT - ${payload.orderNumber}`),
+    centerLine(orderType),
+    centerLine(tableNoLine),
+    ...(kotType === "normal" ? [centerLine(BRAND.upperName)] : []),
     "------------------------------------------",
-    `${tableLabel.padEnd(22)} KOT #${payload.orderNumber}`,
-    `Time: ${timeStr}`,
-    payload.captain ? `Captain: ${payload.captain}` : "",
+    "Item                   Special Note   Qty.",
     "------------------------------------------",
-    ...payload.items.map((i) => `${formatPrintQty(i.qty)}x ${i.name}`),
+    ...formatEscPosKotItems(payload.items),
     ...(payload.notes
       ? ["------------------------------------------", `CHEF NOTE: ${payload.notes.toUpperCase()}`]
       : []),
     "------------------------------------------",
-    "       Kitchen Dispatch - No Prices",
+    centerLine("Kitchen Dispatch - No Prices"),
     "\n\n\n\n",
     "\x1D\x56\x00", // GS V 0 full paper cut
   ].filter((l) => l !== "");
@@ -631,21 +762,29 @@ export function buildKitchenEscPosText(payload: KotPayload): string {
  * 80mm ESC/POS raw text payload for Billing Counter KOT (no prices, includes paper cut \x1D\x56\x00)
  */
 export function buildBillingEscPosText(payload: KotPayload): string {
-  const tableLabel = formatTableLabel(payload.tableNumber);
-  const timeStr = formatTimestamp(payload.timestamp);
+  const { orderType, tableNoLine, dateTimeStr, kotType } = resolveKotHeader(payload);
+  const headingTitle =
+    kotType === "modified"
+      ? "MODIFIED/UPDATED KOT"
+      : kotType === "running"
+        ? "Running Table"
+        : "*** COUNTER KOT COPY ***";
+
   const lines = [
     "\x1B\x40", // ESC @ initialize printer
-    "     *** COUNTER KOT COPY ***",
-    `        ${BRAND.upperName}`,
+    centerLine(headingTitle),
+    ...(kotType === "modified" ? [centerLine(`On ${dateTimeStr}`)] : []),
+    centerLine(dateTimeStr),
+    centerLine(`KOT - ${payload.orderNumber}`),
+    centerLine(orderType),
+    centerLine(tableNoLine),
     "------------------------------------------",
-    `${tableLabel.padEnd(22)} KOT #${payload.orderNumber}`,
-    `Time: ${timeStr}`,
-    payload.captain ? `Captain: ${payload.captain}` : "",
+    "Item                   Special Note   Qty.",
     "------------------------------------------",
-    ...payload.items.map((i) => `${i.name}  x${formatPrintQty(i.qty)}`),
+    ...formatEscPosKotItems(payload.items),
     ...(payload.notes ? [`Note: ${payload.notes}`] : []),
     "------------------------------------------",
-    "     Billing Counter Provisional Copy",
+    centerLine("Billing Counter Copy"),
     "\n\n\n\n",
     "\x1D\x56\x00", // GS V 0 full paper cut
   ].filter((l) => l !== "");
