@@ -47,7 +47,7 @@ export default function Dashboard() {
     } catch {}
     const bizStart = currentBusinessDayStart(dayStartHour);
     const shiftStart = activeShiftStart ? new Date(activeShiftStart) : null;
-    const isFreshShift = Boolean(shiftStart && Number.isFinite(shiftStart.getTime()) && shiftStart.getTime() > bizStart.getTime());
+    const isFreshShift = Boolean(shiftStart && Number.isFinite(shiftStart.getTime()));
     const todayStart = isFreshShift ? shiftStart! : bizStart;
 
     const [ordersRes, paidRes] = await Promise.all([

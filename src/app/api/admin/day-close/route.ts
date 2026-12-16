@@ -223,7 +223,7 @@ export async function GET(req: Request) {
         ? new Date(shiftState.active_shift_start)
         : null;
     const startObj =
-      shiftCutoff && Number.isFinite(shiftCutoff.getTime()) && shiftCutoff.getTime() > bizStartObj.getTime()
+      shiftCutoff && Number.isFinite(shiftCutoff.getTime())
         ? shiftCutoff
         : bizStartObj;
     const isFreshPostDayEndShift = Boolean(
@@ -231,7 +231,7 @@ export async function GET(req: Request) {
     );
 
     // Fetch window with buffer for orders placed right before midnight
-    const fetchStart = new Date(bizStartObj.getTime() - 24 * 60 * 60 * 1000);
+    const fetchStart = new Date(Math.min(bizStartObj.getTime(), startObj.getTime()) - 24 * 60 * 60 * 1000);
 
     let rawOrders: any[] = [];
     let ordersError: any = null;

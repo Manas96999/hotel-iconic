@@ -3,6 +3,7 @@
 import { BRAND } from "@/lib/brand";
 import { useBilling } from "@/lib/useBilling";
 import { acAmount } from "@/lib/billing";
+import { currentBusinessDayStart } from "@/lib/businessDay";
 import ApprovalRequests from "@/components/common/ApprovalRequests";
 import { usePayment } from "@/lib/usePayment";
 import { payQrImage, isStaticQr } from "@/lib/payment";
@@ -480,24 +481,28 @@ export default function PetpoojaPOSPage() {
 
   const fetchSettledOrders = async () => {
     try {
-      const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0); // only today's settled bills (keeps the poll light)
       let shiftCutoff: Date | null = null;
+      let dayStartHour = 4;
       try {
         const bRes = await fetch('/api/billing-settings', { cache: 'no-store' });
         if (bRes.ok) {
           const bJson = await bRes.json();
+          if (typeof bJson?.settings?.dayStartHour === 'number') {
+            dayStartHour = bJson.settings.dayStartHour;
+          }
           if (bJson?.shiftState?.active_shift_start) {
             const parsed = new Date(bJson.shiftState.active_shift_start);
             if (Number.isFinite(parsed.getTime())) shiftCutoff = parsed;
           }
         }
       } catch {}
-      const effectiveFrom = shiftCutoff && shiftCutoff > dayStart ? shiftCutoff : dayStart;
+      const bizStart = currentBusinessDayStart(dayStartHour);
+      const effectiveFrom = shiftCutoff || bizStart;
       const isInRegisterWindow = (ts: string | null | undefined) => {
         if (!ts) return false;
         const ms = new Date(ts).getTime();
         if (!Number.isFinite(ms)) return false;
-        return shiftCutoff && shiftCutoff > dayStart ? ms > shiftCutoff.getTime() : ms >= dayStart.getTime();
+        return shiftCutoff ? ms > shiftCutoff.getTime() : ms >= bizStart.getTime();
       };
 
       const [res, dueRes, paidRes] = await Promise.all([

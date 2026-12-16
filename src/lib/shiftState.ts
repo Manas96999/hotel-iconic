@@ -59,12 +59,11 @@ export function resolveEffectiveShiftStart(
   shiftState?: ActiveShiftState | null,
   now = new Date(),
 ): Date {
-  const bizStart = currentBusinessDayStart(dayStartHour, now);
   if (shiftState?.active_shift_start) {
     const cutoff = new Date(shiftState.active_shift_start);
-    if (Number.isFinite(cutoff.getTime()) && cutoff.getTime() > bizStart.getTime()) {
+    if (Number.isFinite(cutoff.getTime())) {
       return cutoff;
     }
   }
-  return bizStart;
+  return currentBusinessDayStart(dayStartHour, now);
 }
