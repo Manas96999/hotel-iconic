@@ -22,12 +22,14 @@ interface StationSecurityGuardProps {
   stationName: string;
   stationRole: string;
   children: React.ReactNode;
+  lockOnly?: boolean;
 }
 
 export default function StationSecurityGuard({
   stationName,
   stationRole,
-  children
+  children,
+  lockOnly = false,
 }: StationSecurityGuardProps) {
   const [isUnlocked, setIsUnlocked] = useState<boolean>(false);
   const [mounted, setMounted] = useState<boolean>(false);
