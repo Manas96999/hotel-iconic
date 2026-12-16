@@ -6,6 +6,7 @@ import React, { useEffect, useState } from "react";
 import { TrendingUp, Tag, DollarSign, Activity, Clock, Receipt, Download } from "lucide-react";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { consolidateOrders, ConsolidatedBill } from "@/lib/orderConsolidation";
+import { TableSection, DEFAULT_TABLE_SECTIONS } from "@/lib/tableConfig";
 
 export default function Dashboard() {
   const [stats, setStats] = useState({
@@ -22,6 +23,7 @@ export default function Dashboard() {
   const [chartData, setChartData] = useState<any[]>([]);
   const [recentOrders, setRecentOrders] = useState<ConsolidatedBill[]>([]);
   const [loading, setLoading] = useState(true);
+  const [sections, setSections] = useState<TableSection[]>(DEFAULT_TABLE_SECTIONS);
 
   useEffect(() => {
     fetchAnalytics();
@@ -39,6 +41,7 @@ export default function Dashboard() {
     let activeShiftStart: string | null = null;
     try {
       const bj = await (await fetch('/api/billing-settings', { cache: 'no-store' })).json();
+      if (Array.isArray(bj?.tableSections) && bj.tableSections.length > 0) setSections(bj.tableSections);
       dayStartHour = bj?.settings?.dayStartHour ?? 5;
       activeShiftStart = bj?.shiftState?.active_shift_start || null;
     } catch {}
@@ -48,7 +51,7 @@ export default function Dashboard() {
     const todayStart = isFreshShift ? shiftStart! : bizStart;
 
     const [ordersRes, paidRes] = await Promise.all([
-      fetch(`/api/orders?status=completed,billing&limit=5000&from=${encodeURIComponent(sevenDaysAgo.toISOString())}`, { cache: 'no-store' }),
+      fetch(`/api/orders?status=completed&limit=5000&from=${encodeURIComponent(sevenDaysAgo.toISOString())}`, { cache: 'no-store' }),
       fetch('/api/orders?status=paid&limit=5000', { cache: 'no-store' }),
     ]);
     const ordersJson = ordersRes.ok ? await ordersRes.json() : null;
