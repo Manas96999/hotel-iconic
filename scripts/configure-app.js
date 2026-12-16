@@ -106,7 +106,13 @@ async function updateAndroidIcons() {
       if (fs.existsSync(targetFolder)) {
         await sharp(srcIcon).resize(size, size).toFile(path.join(targetFolder, 'ic_launcher.png'));
         await sharp(srcIcon).resize(size, size).toFile(path.join(targetFolder, 'ic_launcher_round.png'));
+        await sharp(srcIcon).resize(size, size).toFile(path.join(targetFolder, 'ic_launcher_foreground.png'));
       }
+    }
+    const anyDpiDir = path.join(resDir, 'mipmap-anydpi-v26');
+    for (const xmlName of ['ic_launcher.xml', 'ic_launcher_round.xml']) {
+      const xmlPath = path.join(anyDpiDir, xmlName);
+      if (fs.existsSync(xmlPath)) fs.unlinkSync(xmlPath);
     }
     console.log(`✓ Updated Android launcher icons for ${cfg.appName} using ${cfg.iconSrc}`);
   }
