@@ -80,6 +80,7 @@ export async function POST(req: Request) {
       customerPhone,
       newTableNumber,
       discount,
+      discountFromGrand,
       serviceCharge,
       acCharge,
       splitCash,
@@ -227,17 +228,28 @@ export async function POST(req: Request) {
       const discountable = Math.round(
         billable.reduce((sum, o) => sum + discountableSubtotal(parseItems(o.items)), 0)
       );
-      const cleanDiscount = Math.min(discountable, Math.max(0, Math.round(Number(discount) || 0)));
+      const billing = await loadBilling();
+      let cleanDiscount = Math.min(discountable, Math.max(0, Math.round(Number(discount) || 0)));
+      let net = subtotal - cleanDiscount;
+      // AC hall charge: applied when the owner has it on, unless staff waive it for this bill.
+      let cleanAc = acCharge === false ? 0 : acAmount(net, billing);
+      let gst = Math.round((net + cleanAc) * GST_RATE);
+      let cleanServiceCharge = Number(serviceCharge) > 0 ? Math.round(net * SERVICE_CHARGE_RATE) : 0;
+      let grandTotal = net + cleanAc + gst + cleanServiceCharge;
+
+      if (discountFromGrand === true) {
+        cleanAc = acCharge === false ? 0 : acAmount(subtotal, billing);
+        gst = Math.round((subtotal + cleanAc) * GST_RATE);
+        cleanServiceCharge = Number(serviceCharge) > 0 ? Math.round(subtotal * SERVICE_CHARGE_RATE) : 0;
+        const baseGrand = subtotal + cleanAc + gst + cleanServiceCharge;
+        cleanDiscount = Math.min(baseGrand, Math.max(0, Math.round(Number(discount) || 0)));
+        grandTotal = Math.max(0, baseGrand - cleanDiscount);
+        net = Math.max(0, subtotal - cleanDiscount);
+      }
+
       if (!isOwner && discountable > 0 && cleanDiscount * 100 > discountable * STAFF_MAX_DISCOUNT_PCT) {
         return fail(`Discount above ${STAFF_MAX_DISCOUNT_PCT}% needs owner approval. Ask the owner to log in or apply it.`, 403);
       }
-      const net = subtotal - cleanDiscount;
-      // AC hall charge: applied when the owner has it on, unless staff waive it for this bill.
-      const billing = await loadBilling();
-      const cleanAc = acCharge === false ? 0 : acAmount(net, billing);
-      const gst = Math.round((net + cleanAc) * GST_RATE);
-      const cleanServiceCharge = Number(serviceCharge) > 0 ? Math.round(net * SERVICE_CHARGE_RATE) : 0;
-      const grandTotal = net + cleanAc + gst + cleanServiceCharge;
 
       let cleanSplitCash: number | undefined;
       let cleanSplitUpi: number | undefined;

@@ -6,7 +6,6 @@ import { acAmount } from "@/lib/billing";
 import ApprovalRequests from "@/components/common/ApprovalRequests";
 import { usePayment } from "@/lib/usePayment";
 import { payQrImage, isStaticQr } from "@/lib/payment";
-import { editOrderItem } from "@/lib/orderEdit";
 import { reconcile, setPendingStatus, setPendingRemoved, clearPending } from "@/lib/pendingOps";
 import { newKey, enqueueOrder, isNetworkError } from "@/lib/offlineQueue";
 import React, { useState, useEffect, useMemo } from "react";
@@ -298,6 +297,8 @@ export default function CaptainPortal() {
   }, [categories, activeCategory]);
 
   // Cart Helpers
+  const lastAddedCartKeyRef = React.useRef<string | null>(null);
+
   const addToCart = (item: any) => {
     const sourceName = item.menuBaseName || item.name;
     const choices = getMenuNameChoices(sourceName);
@@ -306,16 +307,18 @@ export default function CaptainPortal() {
       toast.error("Choose the dish option before adding it");
       return;
     }
-    const cartKey = choices.length ? `${item.id}::${selectedName}` : String(item.id);
+    const cartKey = item._cartKey || (choices.length ? `${item.id}::${selectedName}` : String(item.id));
     const selectedItem = { ...item, name: selectedName, menuBaseName: sourceName, _cartKey: cartKey };
     if (typeof window !== 'undefined' && 'vibrate' in navigator) {
       navigator.vibrate(15);
     }
+    lastAddedCartKeyRef.current = cartKey;
+    setSearchQuery("");
     setCart(prev => ({
       ...prev,
       [cartKey]: {
         item: selectedItem,
-        qty: (prev[cartKey]?.qty || 0) + 1
+        qty: Math.round(((prev[cartKey]?.qty || 0) + 1) * 1000) / 1000
       }
     }));
   };
@@ -598,7 +601,48 @@ export default function CaptainPortal() {
       ? item.isVeg === true 
       : item.isVeg === false;
     return (matchesCategory || exactShortCodeMatch?.id === item.id) && matchesSearch && matchesVeg;
+  }).sort((a, b) => {
+    const aExact = exactShortCodeMatch?.id === a.id ? 1 : 0;
+    const bExact = exactShortCodeMatch?.id === b.id ? 1 : 0;
+    return bExact - aExact;
   });
+
+  const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== "Enter") return;
+    if (!normalizedSearch && lastAddedCartKeyRef.current && cart[lastAddedCartKeyRef.current]) {
+      event.preventDefault();
+      addToCart(cart[lastAddedCartKeyRef.current].item);
+      return;
+    }
+    const topMatch = exactShortCodeMatch || (filteredMenuItems.length === 1 ? filteredMenuItems[0] : undefined);
+    if (!topMatch) return;
+    event.preventDefault();
+    addToCart(topMatch);
+    setSearchQuery("");
+  };
+
+  useEffect(() => {
+    if (!selectedTable) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "F3" || e.key === "F6") {
+        e.preventDefault();
+        if (Object.keys(cart).length > 0 && !isPunching) {
+          handlePunchKOT();
+        }
+        return;
+      }
+      if (e.key !== "Enter" || e.repeat) return;
+      const tag = (document.activeElement as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON") return;
+      const key = lastAddedCartKeyRef.current;
+      if (key && cart[key]) {
+        e.preventDefault();
+        addToCart(cart[key].item);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedTable, cart, isPunching]);
 
   const selectedGroup = selectedTable ? tableGroups[selectedTable] : null;
 
@@ -864,33 +908,33 @@ export default function CaptainPortal() {
       {selectedTable && (
         <div className="flex-1 flex flex-col bg-gray-50 max-w-4xl mx-auto w-full pb-28">
           {/* Table Header Bar */}
-          <div className="bg-white border-b border-gray-200 p-3.5 px-4 sticky top-14 z-30 flex items-center justify-between shadow-xs">
-            <div className="flex items-center gap-3">
+          <div className="bg-white border-b border-gray-200 p-2.5 sm:p-3.5 px-3 sm:px-4 sticky top-14 z-30 flex flex-wrap items-center justify-between gap-2 shadow-xs">
+            <div className="flex items-center gap-2 min-w-0">
               <button
                 onClick={() => setSelectedTable(null)}
-                className="p-2 hover:bg-gray-100 rounded-xl text-gray-700"
+                className="p-1.5 hover:bg-gray-100 rounded-xl text-gray-700 shrink-0"
               >
                 <ArrowLeft size={20} />
               </button>
-              <div>
-                <h2 className="text-xl font-black text-gray-900 flex items-center gap-2">
-                  Table {selectedTable}
+              <div className="min-w-0">
+                <h2 className="text-lg sm:text-xl font-black text-gray-900 flex items-center gap-1.5 whitespace-nowrap">
+                  <span>Table {selectedTable}</span>
                   {selectedGroup ? (
-                    <span className="text-xs bg-blue-100 text-blue-800 font-bold px-2 py-0.5 rounded-full">
+                    <span className="text-[11px] bg-blue-100 text-blue-800 font-bold px-2 py-0.5 rounded-full whitespace-nowrap">
                       ₹{selectedGroup.total} Running
                     </span>
                   ) : (
-                    <span className="text-xs bg-green-100 text-green-800 font-bold px-2 py-0.5 rounded-full">
+                    <span className="text-[11px] bg-green-100 text-green-800 font-bold px-2 py-0.5 rounded-full whitespace-nowrap">
                       New Seating
                     </span>
                   )}
                 </h2>
-                <p className="text-[11px] text-gray-500">Captain: {selectedCaptain}</p>
+                <p className="text-[11px] text-gray-500 truncate">Captain: {selectedCaptain}</p>
               </div>
             </div>
 
             {/* Table Actions Menu */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 shrink-0">
               {selectedGroup && (
                 <>
                   <button
@@ -957,14 +1001,7 @@ export default function CaptainPortal() {
                         {Array.isArray(items) && items.filter(i => i.id !== "NOTE").map((it, idx) => (
                           <div key={idx} className="flex justify-between text-gray-800">
                             <span>{it.qty}x {it.name}</span>
-                            <span className="flex items-center gap-2"><span className="font-semibold">₹{it.price * it.qty}</span><span className="flex items-center gap-1 shrink-0">
-                                    {["received","pending","preparing","ready","served","billing"].includes(ord.status) && Number(it.qty) > 1 && (
-                                      <button title="Reduce quantity by 1" onClick={async () => { const r = await editOrderItem(ord.id, String(it.id), it.name, Number(it.qty), 'minus'); r.message && toast(r.message); fetchOrders(); }} className="w-5 h-5 rounded bg-amber-100 text-amber-800 font-black leading-none">−</button>
-                                    )}
-                                    {["received","pending","preparing","ready","served","billing"].includes(ord.status) && (
-                                      <button title="Cancel this item" onClick={async () => { const r = await editOrderItem(ord.id, String(it.id), it.name, Number(it.qty), 'cancel'); r.message && toast(r.message); fetchOrders(); }} className="w-5 h-5 rounded bg-red-100 text-red-700 font-black leading-none">✕</button>
-                                    )}
-                                  </span></span>
+                            <span className="font-semibold">₹{Math.round(it.price * it.qty * 100) / 100}</span>
                           </div>
                         ))}
                       </div>
@@ -980,9 +1017,11 @@ export default function CaptainPortal() {
                 <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={17} />
                 <input
                   type="text"
+                  autoFocus
                   placeholder="Search dishes or short code (e.g. vh, mb)..."
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
+                  onKeyDown={handleSearchKeyDown}
                   className="w-full pl-10 pr-4 py-2.5 text-sm bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-gray-900/10 shadow-xs"
                 />
               </div>

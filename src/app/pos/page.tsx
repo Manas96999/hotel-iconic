@@ -847,6 +847,7 @@ export default function PetpoojaPOSPage() {
     financials?: {
       subtotal?: number;
       discount?: number;
+      discountFromGrand?: boolean;
       gst?: number;
       serviceCharge?: number;
       grandTotal?: number;
@@ -1238,7 +1239,7 @@ export default function PetpoojaPOSPage() {
       groupOrders.map((o: any) => o.id), 
       waModal.paymentMethod, 
       cleanPhone,
-      { subtotal, discount, gst, serviceCharge, grandTotal },
+      { subtotal, discount, discountFromGrand: true, gst, serviceCharge, grandTotal },
       splitObj
     );
     setWaModal({ isOpen: false, data: null, paymentMethod: null });
@@ -1260,7 +1261,7 @@ export default function PetpoojaPOSPage() {
       groupOrders.map((o: any) => o.id), 
       waModal.paymentMethod,
       undefined,
-      { subtotal, discount, gst, serviceCharge, grandTotal },
+      { subtotal, discount, discountFromGrand: true, gst, serviceCharge, grandTotal },
       splitObj
     );
     setWaModal({ isOpen: false, data: null, paymentMethod: null });
@@ -2428,7 +2429,7 @@ export default function PetpoojaPOSPage() {
                                     if (!/^\d*(\.\d{0,3})?$/.test(raw)) return;
                                     setQtyDrafts(prev => ({ ...prev, [key]: raw }));
                                     const val = parseFloat(raw);
-                                    if (Number.isFinite(val) && val > 0 && val <= 100) {
+                                    if (Number.isFinite(val) && val > 0) {
                                       const rounded = roundQty(val);
                                       setCart(prev => prev[key] ? { ...prev, [key]: { ...prev[key], qty: rounded } } : prev);
                                     }
@@ -3439,11 +3440,11 @@ export default function PetpoojaPOSPage() {
                   value={waModal.data.discount || ""}
                   onChange={(e) => {
                     const sub = waModal.data.subtotal || 0;
-                    const disc = Math.min(sub, Math.max(0, Number(e.target.value) || 0));
-                    const net = Math.max(0, sub - disc);
-                    const ac = billing.acEnabled ? acAmount(net, billing) : 0;
-                    const g = Math.round((net + ac) * 0.05);
-                    const newGrand = net + ac + g;
+                    const ac = billing.acEnabled ? acAmount(sub, billing) : 0;
+                    const g = Math.round((sub + ac) * 0.05);
+                    const baseGrand = sub + ac + g;
+                    const disc = Math.min(baseGrand, Math.max(0, Number(e.target.value) || 0));
+                    const newGrand = Math.max(0, baseGrand - disc);
                     setWaModal(prev => ({
                       ...prev,
                       data: {
@@ -3477,6 +3478,7 @@ export default function PetpoojaPOSPage() {
                         {
                           subtotal: waModal.data.subtotal,
                           discount: waModal.data.discount,
+                          discountFromGrand: true,
                           gst: waModal.data.gst,
                           serviceCharge: waModal.data.serviceCharge,
                           grandTotal: waModal.data.grandTotal
@@ -3507,7 +3509,7 @@ export default function PetpoojaPOSPage() {
                       groupOrders.map((o: any) => o.id), 
                       payMode,
                       undefined,
-                      { subtotal: finalSub, discount: finalDisc, gst: finalGst, serviceCharge: finalSc, grandTotal },
+                      { subtotal: finalSub, discount: finalDisc, discountFromGrand: true, gst: finalGst, serviceCharge: finalSc, grandTotal },
                       splitObj
                     );
                     setWaModal({ isOpen: false, data: null, paymentMethod: null });
