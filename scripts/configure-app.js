@@ -8,14 +8,14 @@ const configs = {
   pos: {
     appId: 'com.hotelwhitebliss.pos',
     appName: 'Iconic POS',
-    url: 'https://food-qr-gilt.vercel.app/pos',
+    url: 'https://hotel-iconic.vercel.app/pos',
     scheme: 'com.hotelwhitebliss.pos',
     iconSrc: 'icon-pos-512.png'
   },
   captain: {
     appId: 'com.hotelwhitebliss.captain',
     appName: 'Iconic Captain',
-    url: 'https://food-qr-gilt.vercel.app/captain',
+    url: 'https://hotel-iconic.vercel.app/captain',
     scheme: 'com.hotelwhitebliss.captain',
     iconSrc: 'icon-captain-512.png'
   }
