@@ -37,12 +37,12 @@ export default function Dashboard() {
     sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
     sevenDaysAgo.setHours(0, 0, 0, 0);
 
-    let dayStartHour = 5;
+    let dayStartHour = 4;
     let activeShiftStart: string | null = null;
     try {
       const bj = await (await fetch('/api/billing-settings', { cache: 'no-store' })).json();
       if (Array.isArray(bj?.tableSections) && bj.tableSections.length > 0) setSections(bj.tableSections);
-      dayStartHour = bj?.settings?.dayStartHour ?? 5;
+      dayStartHour = bj?.settings?.dayStartHour ?? 4;
       activeShiftStart = bj?.shiftState?.active_shift_start || null;
     } catch {}
     const bizStart = currentBusinessDayStart(dayStartHour);

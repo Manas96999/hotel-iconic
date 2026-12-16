@@ -498,6 +498,7 @@ export default function PetpoojaPOSPage() {
       } catch {}
       const bizStart = currentBusinessDayStart(dayStartHour);
       const effectiveFrom = shiftCutoff || bizStart;
+      const fetchFrom = new Date(effectiveFrom.getTime() - 24 * 60 * 60 * 1000);
       const isInRegisterWindow = (ts: string | null | undefined) => {
         if (!ts) return false;
         const ms = new Date(ts).getTime();
@@ -506,7 +507,7 @@ export default function PetpoojaPOSPage() {
       };
 
       const [res, dueRes, paidRes] = await Promise.all([
-        fetch(`/api/orders?status=completed&limit=500&from=${encodeURIComponent(effectiveFrom.toISOString())}`, { cache: 'no-store' }),
+        fetch(`/api/orders?status=completed&limit=500&from=${encodeURIComponent(fetchFrom.toISOString())}`, { cache: 'no-store' }),
         fetch('/api/orders?status=due&limit=500', { cache: 'no-store' }),
         fetch('/api/orders?status=paid&limit=500', { cache: 'no-store' }),
       ]);
@@ -518,7 +519,7 @@ export default function PetpoojaPOSPage() {
         if (json.success && Array.isArray(json.orders)) {
           for (const o of json.orders) {
             const fin = getSettledOrderFinancials(o);
-            if (shiftCutoff && new Date(fin.settledTime || o.created_at) <= shiftCutoff) continue;
+            if (!isInRegisterWindow(fin.settledTime || o.created_at)) continue;
             const sessionKey = fin.billSessionId
               ? `SESSION::${fin.billSessionId}`
               : `ORDER::${o.table_number}::${fin.grandTotal}::${new Date(fin.settledTime).toISOString().slice(0, 16)}`;
