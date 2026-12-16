@@ -1389,7 +1389,7 @@ export default function PetpoojaPOSPage() {
       const data = await res.json();
       if (!data.success) throw new Error(data.message || 'Failed to shift table');
 
-      toast.success(`Shifted Table ${selectedTable} ➜ Table ${targetShiftTable}!`, { icon: "🔄" });
+      toast.success(`Shifted ${formatPosTableLabel(selectedTable, getSectionNameForTable(selectedTable, sections))} ➜ ${formatPosTableLabel(targetShiftTable, getSectionNameForTable(targetShiftTable, sections))}!`, { icon: "🔄" });
       setIsShiftModalOpen(false);
       setSelectedTable(targetShiftTable);
       setTargetShiftTable("");
@@ -2782,7 +2782,7 @@ export default function PetpoojaPOSPage() {
                         <span>
                           {selectedTable?.startsWith("Takeaway") || selectedTable?.startsWith("Swiggy") || selectedTable?.startsWith("Zomato") 
                             ? selectedTable 
-                            : `TABLE ${selectedTable}`}
+                            : formatPosTableLabel(selectedTable || "", getSectionNameForTable(selectedTable || "", sections))}
                         </span>
                         <span className="text-[10px] font-sans font-bold text-gray-300">⇄ Switch ▾</span>
                       </button>
@@ -4140,7 +4140,7 @@ export default function PetpoojaPOSPage() {
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
           <div className="bg-white rounded-3xl w-full max-w-sm p-5 space-y-4 shadow-2xl">
             <h3 className="font-black text-base sm:text-lg text-gray-900 flex items-center gap-2">
-              <RotateCcw className="text-blue-600" size={18} /> Shift Table {selectedTable}
+              <RotateCcw className="text-blue-600" size={18} /> Shift {selectedTable ? formatPosTableLabel(selectedTable, getSectionNameForTable(selectedTable, sections)) : ''}
             </h3>
             <p className="text-xs text-gray-500">
               Transfer active running KOTs to an empty table.
