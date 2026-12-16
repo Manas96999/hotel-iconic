@@ -163,6 +163,7 @@ export default function PetpoojaPOSPage() {
   // Selected Active Punching Context
   const [selectedTable, setSelectedTable] = useState<string | null>(null);
   const [quickViewTable, setQuickViewTable] = useState<string | null>(null);
+  const [moveTableModal, setMoveTableModal] = useState<{ isOpen: boolean; from: string; to: string }>({ isOpen: false, from: "", to: "" });
   const [captainsList, setCaptainsList] = useState<string[]>(DEFAULT_CAPTAINS);
   const [selectedCaptain, setSelectedCaptain] = useState<string>(DEFAULT_CAPTAINS[0]);
   const [guestPax, setGuestPax] = useState<number>(2);
@@ -2270,6 +2271,20 @@ export default function PetpoojaPOSPage() {
 
                 {/* Quick Channel Buttons */}
                 <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    onClick={() => {
+                      const running = tablesList.filter(t => t.status !== "FREE");
+                      const free = tablesList.filter(t => t.status === "FREE");
+                      setMoveTableModal({
+                        isOpen: true,
+                        from: running[0]?.tableNumber || "",
+                        to: free[0]?.tableNumber || "",
+                      });
+                    }}
+                    className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1 transition shadow-xs"
+                  >
+                    <span>⇄ Move Table</span>
+                  </button>
                   <button
                     onClick={() => { setSelectedChannel('TAKEAWAY'); setIsDeliveryChannelModalOpen(true); }}
                     className="px-2.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold flex items-center gap-1 transition shadow-xs"
@@ -4757,6 +4772,118 @@ export default function PetpoojaPOSPage() {
         onClose={() => setIsPrinterModalOpen(false)}
       />
       </div>
+      {/* MOVE TABLE MODAL */}
+      {moveTableModal.isOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setMoveTableModal({ isOpen: false, from: "", to: "" })}>
+          <div className="bg-white rounded-2xl shadow-xl max-w-2xl w-full p-5 space-y-4 max-h-[88vh] flex flex-col" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b pb-2 shrink-0">
+              <h3 className="font-black text-base text-gray-900">⇄ Move / Shift Table</h3>
+              <button onClick={() => setMoveTableModal({ isOpen: false, from: "", to: "" })} className="p-1 rounded-lg hover:bg-gray-100 text-gray-500">
+                <X size={16} />
+              </button>
+            </div>
+            <div className="space-y-4 overflow-y-auto flex-1 pr-1">
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1.5">1. Select From Table (Running):</label>
+                <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
+                  {tablesList.filter(t => t.status !== "FREE").map(t => {
+                    const selected = moveTableModal.from === t.tableNumber;
+                    return (
+                      <button
+                        key={t.tableNumber}
+                        type="button"
+                        onClick={() => setMoveTableModal(prev => ({ ...prev, from: t.tableNumber }))}
+                        className={`p-2 rounded-xl border-2 text-left transition ${
+                          selected
+                            ? "ring-2 ring-blue-600 border-blue-600 bg-yellow-300"
+                            : t.status === "BILLING"
+                            ? "bg-emerald-300 border-emerald-600"
+                            : "bg-yellow-300 border-yellow-500"
+                        }`}
+                      >
+                        <div className="font-black text-xs text-gray-900 font-mono">{formatPosTableLabel(t.tableNumber, t.sectionName)}</div>
+                        <div className="text-[10px] font-bold text-gray-800">₹{calcTableGrandTotal(t.total)}</div>
+                      </button>
+                    );
+                  })}
+                  {tablesList.filter(t => t.status !== "FREE").length === 0 && (
+                    <div className="col-span-full text-xs text-gray-400 py-2">No running tables right now.</div>
+                  )}
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1.5">2. Select To Table (Destination):</label>
+                <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
+                  {tablesList.filter(t => t.tableNumber !== moveTableModal.from).map(t => {
+                    const selected = moveTableModal.to === t.tableNumber;
+                    return (
+                      <button
+                        key={t.tableNumber}
+                        type="button"
+                        onClick={() => setMoveTableModal(prev => ({ ...prev, to: t.tableNumber }))}
+                        className={`p-2 rounded-xl border-2 text-left transition ${
+                          selected
+                            ? "ring-2 ring-blue-600 border-blue-600 bg-blue-50"
+                            : t.status === "FREE"
+                            ? "bg-white border-gray-200 hover:border-gray-400"
+                            : "bg-yellow-200 border-yellow-400"
+                        }`}
+                      >
+                        <div className="font-black text-xs text-gray-900 font-mono">{formatPosTableLabel(t.tableNumber, t.sectionName)}</div>
+                        <div className="text-[9px] font-bold text-gray-500">{t.status === "FREE" ? "Available" : "Running"}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+            <div className="flex gap-2 pt-2 border-t shrink-0">
+              <button
+                onClick={() => setMoveTableModal({ isOpen: false, from: "", to: "" })}
+                className="flex-1 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold text-xs rounded-xl"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={async () => {
+                  if (!moveTableModal.from || !moveTableModal.to) {
+                    toast.error("Select both From and To tables");
+                    return;
+                  }
+                  const grp = tableGroups[moveTableModal.from];
+                  if (!grp || !grp.orders?.length) {
+                    toast.error("No running orders on source table");
+                    return;
+                  }
+                  try {
+                    const res = await fetch("/api/orders/update", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        orderIds: grp.orders.map((o: any) => o.id),
+                        newTableNumber: moveTableModal.to,
+                      }),
+                    });
+                    const j = await res.json();
+                    if (!res.ok || !j.success) {
+                      toast.error(j.message || "Failed to move table");
+                      return;
+                    }
+                    toast.success(`Moved ${formatPosTableLabel(moveTableModal.from, getSectionNameForTable(moveTableModal.from, sections))} → ${formatPosTableLabel(moveTableModal.to, getSectionNameForTable(moveTableModal.to, sections))}`);
+                    setMoveTableModal({ isOpen: false, from: "", to: "" });
+                    fetchOrders();
+                  } catch {
+                    toast.error("Failed to move table");
+                  }
+                }}
+                className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-black text-xs rounded-xl shadow"
+              >
+                Move Table
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {/* QUICK VIEW RUNNING ITEMS MODAL (EYE ICON) */}
       {quickViewTable && tableGroups[quickViewTable] && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setQuickViewTable(null)}>
