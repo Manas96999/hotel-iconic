@@ -5,6 +5,7 @@ import React, { useEffect, useState } from "react";
 import { Download, Calendar, Search, Filter, Moon, Receipt, Printer, AlertTriangle, CheckCircle2, ShieldAlert, FileText, ChevronRight, Calculator, X, RefreshCw } from "lucide-react";
 import toast from "react-hot-toast";
 import { useBilling } from "@/lib/useBilling";
+import { DEFAULT_TABLE_SECTIONS, formatPosTableLabel, getSectionNameForTable } from "@/lib/tableConfig";
 import { businessDate } from "@/lib/businessDay";
 import { consolidateOrders, ConsolidatedBill } from "@/lib/orderConsolidation";
 
@@ -290,7 +291,7 @@ export default function SalesReport() {
     let error: any = null;
     try {
       const [salesRes, paidRes] = await Promise.all([
-        fetch(`/api/orders?status=completed,billing&limit=5000&from=${encodeURIComponent(startObj.toISOString())}&to=${encodeURIComponent(endObj.toISOString())}`, { cache: 'no-store' }),
+        fetch(`/api/orders?status=completed&limit=5000&from=${encodeURIComponent(startObj.toISOString())}&to=${encodeURIComponent(endObj.toISOString())}`, { cache: 'no-store' }),
         fetch('/api/orders?status=paid&limit=5000', { cache: 'no-store' }),
       ]);
       const [salesJson, paidJson] = await Promise.all([
@@ -592,7 +593,7 @@ export default function SalesReport() {
                               )}
                             </td>
                             <td className="p-4 text-gray-500 font-mono text-xs">#{o.id}</td>
-                            <td className="p-4 font-bold">{o.table_number.match(/^(Swiggy|Zomato|Takeaway)/i) ? o.table_number : `Table ${o.table_number}`}</td>
+                            <td className="p-4 font-bold">{o.table_number.match(/^(Swiggy|Zomato|Takeaway)/i) ? o.table_number : formatPosTableLabel(o.table_number, getSectionNameForTable(o.table_number, DEFAULT_TABLE_SECTIONS))}</td>
                             <td className="p-4">
                               <span className="text-xs font-bold text-gray-700 bg-gray-100 px-2 py-0.5 rounded-md">
                                 {o.kot_count} {o.kot_count === 1 ? 'KOT' : 'KOTs'}
