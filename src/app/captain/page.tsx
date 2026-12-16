@@ -42,7 +42,7 @@ const DEFAULT_CAPTAINS = [
 ];
 
 // Quick-add favourites: resolved against the live menu by exact name so price/veg tag are always real
-const TOP_RUNNER_NAMES = ["Mineral Water", "Butter Roti", "Butter Naan", "Butter Paratha", "Butter Kulcha", "Dal Tadka", "Paneer Butter Masala", "Jeera Rice (Full)", "Chicken Biryani", "Chicken Chilly", "Masala Papad", "Gulab Jamun"];
+const TOP_RUNNER_NAMES = ["Packaged Mineral Water (1L)", "Butter Roti", "Butter Naan", "Butter Paratha", "Butter Kulcha", "Dal Tadka", "Paneer Butter Masala", "Jeera Rice (Full)", "Chicken Biryani", "Chicken Chilly", "Masala Papad", "Gulab Jamun"];
 
 export default function CaptainPortal() {
   const pay = usePayment();
@@ -1123,7 +1123,7 @@ export default function CaptainPortal() {
                   <span className="text-[10px] text-gray-400">1-Tap Fast Add</span>
                 </div>
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-1.5 no-scrollbar">
-                  {TOP_RUNNER_NAMES.map(n => menuItems.find((m: any) => String(m.name).toLowerCase() === n.toLowerCase())).filter((m: any) => m && (vegFilter === "ALL" || (vegFilter === "VEG" ? m.isVeg : !m.isVeg))).map((match: any) => (
+                  {TOP_RUNNER_NAMES.map(n => menuItems.find((m: any) => String(m.name).toLowerCase() === n.toLowerCase())).filter((m: any) => m && (vegFilter === "ALL" || (vegFilter === "VEG" ? m.isVeg === true : m.isVeg === false))).map((match: any) => (
                     <button
                       key={match.id}
                       type="button"
