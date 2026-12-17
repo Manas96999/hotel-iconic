@@ -243,9 +243,19 @@ export async function POST(req: Request) {
       throw new Error(`Order insert failed: ${insertError?.message || 'no row returned'}`);
     }
 
-    // 7. After the response is sent: instant screen refresh + stock deduction (not on the guest's critical path)
+    // 7. Broadcast immediately (capped at ~300ms) so POS wakes up without waiting for after()
+    try {
+      await Promise.race([
+        broadcastPing('orders', {
+          table: cleanTableNumber,
+          event: initialStatus === 'awaiting_approval' ? 'approval' : 'new',
+        }),
+        new Promise<void>((resolve) => setTimeout(resolve, 300)),
+      ]);
+    } catch {}
+
+    // 8. After the response is sent: stock deduction (not on the guest's critical path)
     after(async () => {
-      await broadcastPing('orders', { table: cleanTableNumber, event: initialStatus === 'awaiting_approval' ? 'approval' : 'new' });
       if (initialStatus === 'received') {
         try {
           await mutateInventory(() => depleteStockForOrderItems(orderNumber, validatedItems));
