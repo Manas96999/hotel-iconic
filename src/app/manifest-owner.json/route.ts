@@ -4,9 +4,9 @@ import { BRAND } from '@/lib/brand';
 export function GET() {
   return NextResponse.json(
     {
-      name: `${BRAND.shortName} Owner`,
-      short_name: `${BRAND.shortName} Owner`,
-      description: `${BRAND.name} - Owner & Merchant Analytics Backoffice`,
+      name: `${BRAND.shortName} Admin`,
+      short_name: `${BRAND.shortName} Admin`,
+      description: `${BRAND.name} - Admin & Owner Analytics Backoffice`,
       start_url: '/admin/dashboard',
       id: '/admin/dashboard',
       scope: '/admin',

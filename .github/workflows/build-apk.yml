@@ -54,6 +54,17 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk ../Iconic-Captain.apk
           cd ..
 
+      - name: Build Iconic Admin App
+        run: |
+          node scripts/configure-app.js admin
+          npx cap sync android
+          cd android
+          chmod +x ./gradlew
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk "../Hotel Iconic-Admin.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk ../Iconic-Admin.apk
+          cd ..
+
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -61,15 +72,17 @@ jobs:
           path: |
             Hotel Iconic-POS.apk
             Hotel Iconic-Captain.apk
+            Hotel Iconic-Admin.apk
             Iconic-POS.apk
             Iconic-Captain.apk
+            Iconic-Admin.apk
 
-      - name: Create GitHub Release with Both APKs
+      - name: Create GitHub Release with All APKs
         uses: softprops/action-gh-release@v2
         if: github.ref == 'refs/heads/main'
         with:
           tag_name: v1.0.${{ github.run_number }}
-          name: "Hotel Iconic v1.0.${{ github.run_number }} (POS & Captain)"
+          name: "Hotel Iconic v1.0.${{ github.run_number }} (POS, Captain & Admin)"
           body: |
             ### 🏨 Hotel Iconic — Dedicated Android APKs
             
@@ -82,10 +95,17 @@ jobs:
                - File: `Hotel Iconic-POS.apk`
                - Opens directly to: `/pos`
                - Features: Central POS terminal, live kitchen monitor, cash tender calculator, dynamic counter UPI QR, split payments, 80mm GST printing, Day Register.
+            
+            3. **👑 Iconic Admin (Owner & Backoffice App)**
+               - File: `Hotel Iconic-Admin.apk`
+               - Opens directly to: `/admin/dashboard`
+               - Features: Sales reports, Daily Collection / Day End, Daily Expenses, Menu Builder, Inventory, CRM, Dues, and Settings.
           files: |
             Hotel Iconic-POS.apk
             Hotel Iconic-Captain.apk
+            Hotel Iconic-Admin.apk
             Iconic-POS.apk
             Iconic-Captain.apk
+            Iconic-Admin.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
