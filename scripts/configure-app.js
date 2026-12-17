@@ -42,11 +42,12 @@ let capConfig = {};
 try {
   capConfig = JSON.parse(fs.readFileSync(capConfigPath, 'utf8'));
 } catch (e) {
-  capConfig = { webDir: "public", bundledWebRuntime: false };
+  capConfig = { webDir: "cap-web", bundledWebRuntime: false };
 }
 
 capConfig.appId = cfg.appId;
 capConfig.appName = cfg.appName;
+capConfig.webDir = 'cap-web';
 capConfig.server = {
   url: cfg.url,
   cleartext: true

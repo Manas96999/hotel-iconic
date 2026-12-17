@@ -1,7 +1,7 @@
 {
   "appId": "com.hoteliconic.pos",
   "appName": "Iconic POS",
-  "webDir": "public",
+  "webDir": "cap-web",
   "bundledWebRuntime": false,
   "server": {
     "url": "https://hotel-iconic.vercel.app/pos",
