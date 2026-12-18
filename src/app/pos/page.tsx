@@ -1464,6 +1464,8 @@ export default function PetpoojaPOSPage() {
     const isDelivery = String(tableNumber || '').match(/^(Swiggy|Zomato|Takeaway)/i);
     const orderType = isDelivery ? tableNumber : 'Dine-in';
     const location = isDelivery ? 'Counter' : `Table ${tableNumber}`;
+    const formattedTableLabel = formatPosTableLabel(String(tableNumber || ''), getSectionNameForTable(String(tableNumber || ''), sections));
+    const billHeading = isDelivery ? String(tableNumber || '').toUpperCase() : `TABLE ${formattedTableLabel}`;
 
     const META_IDS = new Set(['NOTE', 'SETTLEMENT_INFO', 'PAYMENT_METHOD', 'CUSTOMER_INFO', 'RESERVATION_DETAILS', 'DUE_PAYMENT']);
     const rawBillItems = groupOrders.flatMap(order => {
@@ -1562,7 +1564,7 @@ export default function PetpoojaPOSPage() {
             <div class="header-sub">Contact: ${escapeHtml(BRAND.phone)}</div>
           </div>
           <div class="divider"></div>
-          <div class="text-center bold" style="font-size: 13px; letter-spacing: 1.5px; margin: 2px 0;">TAX INVOICE</div>
+          <div class="text-center bold" style="font-size: 13px; letter-spacing: 1.5px; margin: 2px 0;">${escapeHtml(billHeading)}</div>
           <div class="divider"></div>
           <table class="meta-grid">
             <tr><td class="text-left" style="width:35%;">Date</td><td class="text-right bold">${formattedDate}</td></tr>
