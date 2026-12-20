@@ -74,6 +74,15 @@ export function shouldAttemptKotPrint(orderId: string | number): boolean {
   return record.state === "failed" && Number(record.retryAt || 0) <= Date.now();
 }
 
+export function markKotPrintSkipped(orderId: string | number): void {
+  const id = String(orderId ?? "").trim();
+  if (!id) return;
+  writeKotPrintRecord(id, {
+    state: "printed",
+    updatedAt: Date.now(),
+  });
+}
+
 export function registerPosKotIntent(clientKey: string): void {
   if (typeof window === "undefined") return;
   try {

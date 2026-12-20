@@ -30,6 +30,7 @@ import {
   clearPosKotIntent,
   dispatchKitchenKotPrint,
   hasPosKotIntent,
+  markKotPrintSkipped,
   printFinalCustomerBill,
   registerPosKotIntent,
   shouldAttemptKotPrint,
@@ -1182,6 +1183,10 @@ export default function PetpoojaPOSPage() {
               snapGrandTotal,
             );
           }
+        } else {
+          // "KOT Only" intentionally skips printing; mark seen & skipped so fetchOrders() does not auto-print it.
+          kotSeenRef.current?.add(String(data.order.id));
+          markKotPrintSkipped(data.order.id);
         }
         clearPosKotIntent(idemKey);
         posKotIntentKey = null;
