@@ -27,6 +27,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   // Change Credentials Modal State
   const [isChangeModalOpen, setIsChangeModalOpen] = useState<boolean>(false);
+  const [securityTab, setSecurityTab] = useState<"owner" | "stations">("owner");
   const [currentPwd, setCurrentPwd] = useState<string>("");
   const [newEmailVal, setNewEmailVal] = useState<string>("");
   const [newPwdVal, setNewPwdVal] = useState<string>("");
@@ -34,6 +35,16 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [changeLoading, setChangeLoading] = useState<boolean>(false);
   const [changeError, setChangeError] = useState<string>("");
   const [changeSuccess, setChangeSuccess] = useState<string>("");
+
+  // POS & Captain Station Passwords State
+  const [posEmailInput, setPosEmailInput] = useState<string>("");
+  const [posPwdInput, setPosPwdInput] = useState<string>("");
+  const [captainPwdInput, setCaptainPwdInput] = useState<string>("");
+  const [hasPosPwd, setHasPosPwd] = useState<boolean>(false);
+  const [hasCaptainPwd, setHasCaptainPwd] = useState<boolean>(false);
+  const [stationLoading, setStationLoading] = useState<boolean>(false);
+  const [stationError, setStationError] = useState<string>("");
+  const [stationSuccess, setStationSuccess] = useState<string>("");
 
   useEffect(() => {
     const verifySession = async () => {
@@ -160,6 +171,64 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       setChangeError("Network error. Please try again.");
     } finally {
       setChangeLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isChangeModalOpen || securityTab !== "stations") return;
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/admin/station-credentials");
+        const data = await res.json();
+        if (active && res.ok && data.success) {
+          setPosEmailInput(data.posEmail || "");
+          setHasPosPwd(Boolean(data.hasPosPassword));
+          setHasCaptainPwd(Boolean(data.hasCaptainPassword));
+        }
+      } catch {
+        // Ignore silent fetch error
+      }
+    })();
+    return () => { active = false; };
+  }, [isChangeModalOpen, securityTab]);
+
+  const handleSaveStationCredentials = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setStationError("");
+    setStationSuccess("");
+
+    if (!posPwdInput.trim() && !captainPwdInput.trim() && !posEmailInput.trim()) {
+      setStationError("Enter a POS password/email or Captain PIN/password to update.");
+      return;
+    }
+
+    setStationLoading(true);
+    try {
+      const payload: Record<string, string> = {};
+      if (posEmailInput.trim()) payload.posEmail = posEmailInput.trim();
+      if (posPwdInput.trim()) payload.posPassword = posPwdInput.trim();
+      if (captainPwdInput.trim()) payload.captainPassword = captainPwdInput.trim();
+
+      const res = await fetch("/api/admin/station-credentials", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setHasPosPwd(Boolean(data.hasPosPassword));
+        setHasCaptainPwd(Boolean(data.hasCaptainPassword));
+        setPosPwdInput("");
+        setCaptainPwdInput("");
+        setStationSuccess("POS & Captain passwords updated separately!");
+      } else {
+        setStationError(data.error || "Failed to update station passwords.");
+      }
+    } catch {
+      setStationError("Network error. Please try again.");
+    } finally {
+      setStationLoading(false);
     }
   };
 
@@ -498,6 +567,24 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               </button>
             </div>
 
+            <div className="flex gap-1.5 mb-4 p-1 bg-[#14120E] rounded-xl border border-[#3a3328]">
+              <button
+                type="button"
+                onClick={() => setSecurityTab("owner")}
+                className={`flex-1 py-2 text-xs font-bold rounded-lg transition ${securityTab === "owner" ? "bg-amber-600 text-white" : "text-gray-400 hover:text-white"}`}
+              >
+                Owner Login
+              </button>
+              <button
+                type="button"
+                onClick={() => setSecurityTab("stations")}
+                className={`flex-1 py-2 text-xs font-bold rounded-lg transition ${securityTab === "stations" ? "bg-amber-600 text-white" : "text-gray-400 hover:text-white"}`}
+              >
+                POS & Captain Passwords
+              </button>
+            </div>
+
+            {securityTab === "owner" ? (
             <form onSubmit={handleChangeCredentials} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-gray-300 mb-1">
@@ -593,6 +680,91 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 </button>
               </div>
             </form>
+            ) : (
+            <form onSubmit={handleSaveStationCredentials} className="space-y-4">
+              <div className="p-3 bg-[#14120E] border border-[#3a3328] rounded-xl text-[11px] text-gray-300 space-y-1">
+                <p><span className="font-bold text-amber-400">POS Password:</span> {hasPosPwd ? "Custom POS password active" : "Using Owner password (default)"}</p>
+                <p><span className="font-bold text-emerald-400">Captain PIN / Password:</span> {hasCaptainPwd ? "Dedicated Captain password active" : "Using STAFF_PIN / default"}</p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-300 mb-1">
+                  POS Login Email / Username (Optional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Leave blank to keep existing POS/Owner email"
+                  value={posEmailInput}
+                  onChange={(e) => setPosEmailInput(e.target.value)}
+                  className="w-full text-sm py-2.5 px-3.5 bg-[#14120E] border border-[#4D4335] rounded-xl text-white placeholder-gray-500 focus:outline-none focus:border-amber-400 transition"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-300 mb-1">
+                  New POS Password
+                </label>
+                <input
+                  type="password"
+                  placeholder="Min 4 chars (leave blank to keep unchanged)"
+                  value={posPwdInput}
+                  onChange={(e) => setPosPwdInput(e.target.value)}
+                  className="w-full text-sm py-2.5 px-3.5 bg-[#14120E] border border-[#4D4335] rounded-xl text-white placeholder-gray-500 focus:outline-none focus:border-amber-400 transition font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-300 mb-1">
+                  New Captain PIN / Password
+                </label>
+                <input
+                  type="password"
+                  placeholder="Min 4 chars (separate from POS & Owner)"
+                  value={captainPwdInput}
+                  onChange={(e) => setCaptainPwdInput(e.target.value)}
+                  className="w-full text-sm py-2.5 px-3.5 bg-[#14120E] border border-[#4D4335] rounded-xl text-white placeholder-gray-500 focus:outline-none focus:border-amber-400 transition font-mono"
+                />
+              </div>
+
+              {stationError && (
+                <div className="p-3 bg-red-950/60 border border-red-500/40 rounded-xl text-red-300 text-xs flex items-start gap-2">
+                  <AlertCircle size={16} className="shrink-0 mt-0.5 text-red-400" />
+                  <span>{stationError}</span>
+                </div>
+              )}
+
+              {stationSuccess && (
+                <div className="p-3 bg-emerald-950/60 border border-emerald-500/40 rounded-xl text-emerald-300 text-xs flex items-start gap-2">
+                  <CheckCircle2 size={16} className="shrink-0 mt-0.5 text-emerald-400" />
+                  <span>{stationSuccess}</span>
+                </div>
+              )}
+
+              <div className="flex items-center gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsChangeModalOpen(false)}
+                  className="flex-1 py-2.5 bg-white/5 hover:bg-white/10 text-gray-300 text-xs font-bold rounded-xl transition"
+                >
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  disabled={stationLoading}
+                  className="flex-1 py-2.5 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 text-white text-xs font-extrabold uppercase rounded-xl shadow-lg transition active:scale-[0.99] flex items-center justify-center gap-2"
+                >
+                  {stationLoading ? (
+                    <>
+                      <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                      <span>Saving...</span>
+                    </>
+                  ) : (
+                    <span>Save Station Passwords</span>
+                  )}
+                </button>
+              </div>
+            </form>
+            )}
           </div>
         </div>
       )}

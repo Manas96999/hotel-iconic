@@ -183,6 +183,9 @@ export default function PetpoojaPOSPage() {
   const [menuNameSelections, setMenuNameSelections] = useState<Record<string, string>>({});
   const [cookingNotes, setCookingNotes] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const menuCardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const [highlightedMenuIndex, setHighlightedMenuIndex] = useState<number | null>(null);
   const [activeCategory, setActiveCategory] = useState("ALL");
   const [vegFilter, setVegFilter] = useState<"ALL" | "VEG" | "NON_VEG">("ALL");
 
@@ -773,7 +776,7 @@ export default function PetpoojaPOSPage() {
   // Cart operations
   const lastAddedCartKeyRef = React.useRef<string | null>(null);
 
-  const addToCart = (item: any) => {
+  const addToCart = (item: any, keepSearch = false) => {
     const sourceName = item.menuBaseName || item.name;
     const choices = getMenuNameChoices(sourceName);
     const selectedName = choices.length ? (item.name !== sourceName ? item.name : menuNameSelections[item.id]) : item.name;
@@ -784,7 +787,7 @@ export default function PetpoojaPOSPage() {
     const cartKey = choices.length ? `${item.id}::${selectedName}` : String(item.id);
     const selectedItem = { ...item, name: selectedName, menuBaseName: sourceName, _cartKey: cartKey };
     lastAddedCartKeyRef.current = cartKey;
-    setSearchQuery("");
+    if (!keepSearch) setSearchQuery("");
     setQtyDrafts(prev => {
       if (!(cartKey in prev)) return prev;
       const copy = { ...prev };
@@ -1854,6 +1857,20 @@ export default function PetpoojaPOSPage() {
   });
 
   const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "ArrowDown") {
+      if (filteredMenuItems.length > 0) {
+        event.preventDefault();
+        setHighlightedMenuIndex(0);
+        searchInputRef.current?.blur();
+      }
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setSearchQuery("");
+      setHighlightedMenuIndex(null);
+      return;
+    }
     if (event.key !== "Enter") return;
     if (!normalizedSearch && lastAddedCartKeyRef.current && cart[lastAddedCartKeyRef.current]) {
       event.preventDefault();
@@ -1866,6 +1883,66 @@ export default function PetpoojaPOSPage() {
     addToCart(topMatch);
     setSearchQuery("");
   };
+
+  useEffect(() => {
+    setHighlightedMenuIndex(null);
+  }, [searchQuery, activeCategory, vegFilter, selectedTable, activeView]);
+
+  useEffect(() => {
+    if (highlightedMenuIndex === null) return;
+    const item = filteredMenuItems[highlightedMenuIndex];
+    if (!item) return;
+    menuCardRefs.current[String(item.id)]?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [highlightedMenuIndex, filteredMenuItems]);
+
+  useEffect(() => {
+    if ((!selectedTable && activeView !== 'quick_bill') || highlightedMenuIndex === null) return;
+    const onMenuKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (filteredMenuItems.length === 0) return;
+
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setHighlightedMenuIndex(prev => {
+          const cur = prev ?? 0;
+          return Math.min(cur + 1, filteredMenuItems.length - 1);
+        });
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        if (highlightedMenuIndex <= 0) {
+          setHighlightedMenuIndex(null);
+          searchInputRef.current?.focus();
+          searchInputRef.current?.select();
+        } else {
+          setHighlightedMenuIndex(highlightedMenuIndex - 1);
+        }
+      } else if (e.key === "Enter") {
+        const item = filteredMenuItems[highlightedMenuIndex];
+        if (!item) return;
+        e.preventDefault();
+        addToCart(item, true);
+      } else if (e.key === "ArrowRight") {
+        const item = filteredMenuItems[highlightedMenuIndex];
+        if (!item) return;
+        e.preventDefault();
+        addToCart(item, true);
+      } else if (e.key === "ArrowLeft") {
+        const item = filteredMenuItems[highlightedMenuIndex];
+        if (!item) return;
+        e.preventDefault();
+        removeFromCart(String(item.id));
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        setHighlightedMenuIndex(null);
+        setSearchQuery("");
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onMenuKeyDown);
+    return () => window.removeEventListener("keydown", onMenuKeyDown);
+  }, [selectedTable, activeView, highlightedMenuIndex, filteredMenuItems, menuNameSelections]);
 
   const handlePrintCurrentBill = async () => {
     let ordersToPrint = activeGroup ? [...activeGroup.orders] : [];
@@ -2625,6 +2702,7 @@ export default function PetpoojaPOSPage() {
                     <div className="relative flex-1">
                       <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={14} />
                       <input
+                        ref={searchInputRef}
                         type="text"
                         autoFocus
                         placeholder="Search dishes or short code (e.g. mb, bc)..."
@@ -2687,15 +2765,19 @@ export default function PetpoojaPOSPage() {
                 {/* Dishes Grid */}
                 <div className="flex-1 p-2.5 sm:p-3.5 pb-24 lg:pb-3.5 overflow-y-auto">
                   <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2 sm:gap-2.5">
-                    {filteredMenuItems.map(item => {
+                    {filteredMenuItems.map((item, idx) => {
                       const inCartQty = Object.values(cart).filter(entry => String(entry.item.id) === String(item.id)).reduce((sum, entry) => sum + entry.qty, 0);
                       const nameChoices = getMenuNameChoices(item.name);
+                      const isKeyboardFocused = highlightedMenuIndex === idx;
 
                       return (
                         <div
                           key={item.id}
+                          ref={(el) => { menuCardRefs.current[String(item.id)] = el; }}
                           className={`p-2.5 sm:p-3 rounded-2xl border transition-all flex flex-col justify-between shadow-xs ${
-                            inCartQty > 0
+                            isKeyboardFocused
+                              ? "bg-blue-50/90 border-blue-600 ring-2 ring-blue-600 shadow-md"
+                              : inCartQty > 0
                               ? "bg-amber-50/80 border-[#A18D6D] ring-1 ring-[#A18D6D]"
                               : "bg-white border-gray-200 hover:border-gray-300"
                           }`}

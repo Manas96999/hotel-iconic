@@ -2,8 +2,9 @@
 
 import React, { useState, useEffect } from "react";
 import toast from "react-hot-toast";
+import { BRAND } from "@/lib/brand";
 import { inferIsVeg } from "@/lib/inferVeg";
-import { Plus, Trash2, Edit2, Image as ImageIcon, Save, X, Search, CheckCircle2, XCircle, Tag, Utensils } from "lucide-react";
+import { Plus, Trash2, Edit2, Image as ImageIcon, Save, X, Search, CheckCircle2, XCircle, Tag, Utensils, Download } from "lucide-react";
 import { v4 as uuidv4 } from "uuid";
 import { generateShortCode } from "@/lib/menuSource";
 
@@ -245,6 +246,84 @@ export default function MenuBuilder() {
   // Group items by category for structured layout
   const groupedCategories = (activeCategory === "ALL" ? categories : [activeCategory]).filter(Boolean);
 
+  const handleDownloadMenuPdf = async () => {
+    if (!items.length) {
+      toast.error("No menu items available to export.");
+      return;
+    }
+    try {
+      const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+        import("jspdf"),
+        import("jspdf-autotable"),
+      ]);
+
+      const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+      const dateStr = new Date().toLocaleDateString("en-IN");
+
+      doc.setFontSize(16);
+      doc.setFont("helvetica", "bold");
+      doc.text(`${BRAND.name} — Full Menu`, 14, 16);
+
+      doc.setFontSize(9.5);
+      doc.setFont("helvetica", "normal");
+      doc.setTextColor(100);
+      doc.text(`Generated on ${dateStr} • Total Dishes: ${items.length}`, 14, 22);
+      doc.setTextColor(0);
+
+      const grouped = new Map<string, MenuItem[]>();
+      for (const item of items) {
+        const cat = (item.section || "Other").trim();
+        if (!grouped.has(cat)) grouped.set(cat, []);
+        grouped.get(cat)!.push(item);
+      }
+
+      let currentY = 28;
+      for (const [category, catItems] of grouped.entries()) {
+        if (currentY > 260) {
+          doc.addPage();
+          currentY = 16;
+        }
+        doc.setFontSize(11);
+        doc.setFont("helvetica", "bold");
+        doc.text(`${category} (${catItems.length})`, 14, currentY);
+
+        autoTable(doc, {
+          startY: currentY + 2,
+          head: [["Code", "Dish Name", "Type", "Price (Rs.)", "Status"]],
+          body: catItems.map((it) => {
+            const code = (it.short_code || it.short_code_2 || "-").toUpperCase();
+            const isVeg = typeof it.is_veg === "boolean" ? it.is_veg : inferIsVeg(it.name, it.section);
+            const typeLabel = it.choice || (isVeg ? "Veg" : "Non-Veg");
+            const priceLabel = `Rs. ${Number(it.price || 0)}`;
+            const statusLabel = it.is_available ? "Available" : "Out of Stock";
+            return [code, it.name, typeLabel, priceLabel, statusLabel];
+          }),
+          theme: "grid",
+          styles: { fontSize: 8.5, cellPadding: 2 },
+          headStyles: { fillColor: [30, 27, 22], textColor: 255, fontStyle: "bold" },
+          columnStyles: {
+            0: { cellWidth: 20 },
+            1: { cellWidth: 85 },
+            2: { cellWidth: 24 },
+            3: { cellWidth: 26, halign: "right" },
+            4: { cellWidth: 27 },
+          },
+          margin: { left: 14, right: 14 },
+        });
+
+        const lastY = (doc as any).lastAutoTable?.finalY;
+        currentY = (typeof lastY === "number" ? lastY : currentY + 20) + 8;
+      }
+
+      const safeBrand = BRAND.name.replace(/[^a-z0-9]+/gi, "_").replace(/^_|_$/g, "");
+      doc.save(`${safeBrand || "Hotel"}_Menu_${new Date().toISOString().slice(0, 10)}.pdf`);
+      toast.success("Menu PDF downloaded!");
+    } catch (err) {
+      console.error("Failed to generate menu PDF:", err);
+      toast.error("Could not generate Menu PDF.");
+    }
+  };
+
   return (
     <div className="min-h-screen bg-gray-50 p-3 sm:p-6 lg:p-10 font-sans w-full max-w-full overflow-x-hidden">
       <div className="max-w-6xl mx-auto">
@@ -257,12 +336,22 @@ export default function MenuBuilder() {
             </h1>
             <p className="text-gray-500 text-xs sm:text-sm mt-0.5">Manage dishes, prices, and In-Stock / Sold-Out status.</p>
           </div>
-          <button 
-            onClick={() => openAddModal()}
-            className="w-full sm:w-auto bg-blue-600 text-white px-5 py-2.5 sm:py-3 rounded-xl font-bold hover:bg-blue-700 transition active:scale-95 flex items-center justify-center gap-2 shadow-sm text-sm"
-          >
-            <Plus size={18}/> Add New Dish
-          </button>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={handleDownloadMenuPdf}
+              disabled={loading || items.length === 0}
+              className="w-full sm:w-auto bg-emerald-600 text-white px-4 py-2.5 sm:py-3 rounded-xl font-bold hover:bg-emerald-700 transition active:scale-95 flex items-center justify-center gap-2 shadow-sm text-sm disabled:opacity-50"
+            >
+              <Download size={17}/> Download Menu PDF
+            </button>
+            <button 
+              onClick={() => openAddModal()}
+              className="w-full sm:w-auto bg-blue-600 text-white px-5 py-2.5 sm:py-3 rounded-xl font-bold hover:bg-blue-700 transition active:scale-95 flex items-center justify-center gap-2 shadow-sm text-sm"
+            >
+              <Plus size={18}/> Add New Dish
+            </button>
+          </div>
         </div>
 
         {/* Search & Category Filter Tabs */}
@@ -298,7 +387,85 @@ export default function MenuBuilder() {
             </button>
             {categories.map(cat => {
               const count = items.filter(i => i.section === cat).length;
-              return (
+              const handleDownloadMenuPdf = async () => {
+    if (!items.length) {
+      toast.error("No menu items available to export.");
+      return;
+    }
+    try {
+      const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+        import("jspdf"),
+        import("jspdf-autotable"),
+      ]);
+
+      const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+      const dateStr = new Date().toLocaleDateString("en-IN");
+
+      doc.setFontSize(16);
+      doc.setFont("helvetica", "bold");
+      doc.text(`${BRAND.name} — Full Menu`, 14, 16);
+
+      doc.setFontSize(9.5);
+      doc.setFont("helvetica", "normal");
+      doc.setTextColor(100);
+      doc.text(`Generated on ${dateStr} • Total Dishes: ${items.length}`, 14, 22);
+      doc.setTextColor(0);
+
+      const grouped = new Map<string, MenuItem[]>();
+      for (const item of items) {
+        const cat = (item.section || "Other").trim();
+        if (!grouped.has(cat)) grouped.set(cat, []);
+        grouped.get(cat)!.push(item);
+      }
+
+      let currentY = 28;
+      for (const [category, catItems] of grouped.entries()) {
+        if (currentY > 260) {
+          doc.addPage();
+          currentY = 16;
+        }
+        doc.setFontSize(11);
+        doc.setFont("helvetica", "bold");
+        doc.text(`${category} (${catItems.length})`, 14, currentY);
+
+        autoTable(doc, {
+          startY: currentY + 2,
+          head: [["Code", "Dish Name", "Type", "Price (Rs.)", "Status"]],
+          body: catItems.map((it) => {
+            const code = (it.short_code || it.short_code_2 || "-").toUpperCase();
+            const isVeg = typeof it.is_veg === "boolean" ? it.is_veg : inferIsVeg(it.name, it.section);
+            const typeLabel = it.choice || (isVeg ? "Veg" : "Non-Veg");
+            const priceLabel = `Rs. ${Number(it.price || 0)}`;
+            const statusLabel = it.is_available ? "Available" : "Out of Stock";
+            return [code, it.name, typeLabel, priceLabel, statusLabel];
+          }),
+          theme: "grid",
+          styles: { fontSize: 8.5, cellPadding: 2 },
+          headStyles: { fillColor: [30, 27, 22], textColor: 255, fontStyle: "bold" },
+          columnStyles: {
+            0: { cellWidth: 20 },
+            1: { cellWidth: 85 },
+            2: { cellWidth: 24 },
+            3: { cellWidth: 26, halign: "right" },
+            4: { cellWidth: 27 },
+          },
+          margin: { left: 14, right: 14 },
+        });
+
+        const lastY = (doc as any).lastAutoTable?.finalY;
+        currentY = (typeof lastY === "number" ? lastY : currentY + 20) + 8;
+      }
+
+      const safeBrand = BRAND.name.replace(/[^a-z0-9]+/gi, "_").replace(/^_|_$/g, "");
+      doc.save(`${safeBrand || "Hotel"}_Menu_${new Date().toISOString().slice(0, 10)}.pdf`);
+      toast.success("Menu PDF downloaded!");
+    } catch (err) {
+      console.error("Failed to generate menu PDF:", err);
+      toast.error("Could not generate Menu PDF.");
+    }
+  };
+
+  return (
                 <button
                   key={cat}
                   onClick={() => setActiveCategory(cat)}
@@ -614,7 +781,85 @@ export default function MenuBuilder() {
               const catItems = filteredItems.filter(i => (i.section || "General") === cat);
               if (catItems.length === 0) return null;
 
-              return (
+              const handleDownloadMenuPdf = async () => {
+    if (!items.length) {
+      toast.error("No menu items available to export.");
+      return;
+    }
+    try {
+      const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+        import("jspdf"),
+        import("jspdf-autotable"),
+      ]);
+
+      const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+      const dateStr = new Date().toLocaleDateString("en-IN");
+
+      doc.setFontSize(16);
+      doc.setFont("helvetica", "bold");
+      doc.text(`${BRAND.name} — Full Menu`, 14, 16);
+
+      doc.setFontSize(9.5);
+      doc.setFont("helvetica", "normal");
+      doc.setTextColor(100);
+      doc.text(`Generated on ${dateStr} • Total Dishes: ${items.length}`, 14, 22);
+      doc.setTextColor(0);
+
+      const grouped = new Map<string, MenuItem[]>();
+      for (const item of items) {
+        const cat = (item.section || "Other").trim();
+        if (!grouped.has(cat)) grouped.set(cat, []);
+        grouped.get(cat)!.push(item);
+      }
+
+      let currentY = 28;
+      for (const [category, catItems] of grouped.entries()) {
+        if (currentY > 260) {
+          doc.addPage();
+          currentY = 16;
+        }
+        doc.setFontSize(11);
+        doc.setFont("helvetica", "bold");
+        doc.text(`${category} (${catItems.length})`, 14, currentY);
+
+        autoTable(doc, {
+          startY: currentY + 2,
+          head: [["Code", "Dish Name", "Type", "Price (Rs.)", "Status"]],
+          body: catItems.map((it) => {
+            const code = (it.short_code || it.short_code_2 || "-").toUpperCase();
+            const isVeg = typeof it.is_veg === "boolean" ? it.is_veg : inferIsVeg(it.name, it.section);
+            const typeLabel = it.choice || (isVeg ? "Veg" : "Non-Veg");
+            const priceLabel = `Rs. ${Number(it.price || 0)}`;
+            const statusLabel = it.is_available ? "Available" : "Out of Stock";
+            return [code, it.name, typeLabel, priceLabel, statusLabel];
+          }),
+          theme: "grid",
+          styles: { fontSize: 8.5, cellPadding: 2 },
+          headStyles: { fillColor: [30, 27, 22], textColor: 255, fontStyle: "bold" },
+          columnStyles: {
+            0: { cellWidth: 20 },
+            1: { cellWidth: 85 },
+            2: { cellWidth: 24 },
+            3: { cellWidth: 26, halign: "right" },
+            4: { cellWidth: 27 },
+          },
+          margin: { left: 14, right: 14 },
+        });
+
+        const lastY = (doc as any).lastAutoTable?.finalY;
+        currentY = (typeof lastY === "number" ? lastY : currentY + 20) + 8;
+      }
+
+      const safeBrand = BRAND.name.replace(/[^a-z0-9]+/gi, "_").replace(/^_|_$/g, "");
+      doc.save(`${safeBrand || "Hotel"}_Menu_${new Date().toISOString().slice(0, 10)}.pdf`);
+      toast.success("Menu PDF downloaded!");
+    } catch (err) {
+      console.error("Failed to generate menu PDF:", err);
+      toast.error("Could not generate Menu PDF.");
+    }
+  };
+
+  return (
                 <div key={cat} className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
                   
                   {/* Category Header */}

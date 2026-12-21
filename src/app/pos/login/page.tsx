@@ -44,7 +44,7 @@ export default function PosLoginPage() {
           <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#A18D6D] text-[#ffe27a]"><Monitor size={32} /></div>
           <span className="rounded-full border border-amber-700/60 bg-amber-950/40 px-3 py-1 text-xs font-black uppercase tracking-wide text-amber-400">POS Counter Login</span>
           <h1 className="mt-4 font-serif text-3xl font-bold">{BRAND.name}</h1>
-          <p className="mt-1 text-sm text-blue-200/80">Use the same owner ID and password as Admin</p>
+          <p className="mt-1 text-sm text-blue-200/80">Sign in with POS Counter credentials</p>
         </div>
 
         <label className="block space-y-2 text-sm font-bold">

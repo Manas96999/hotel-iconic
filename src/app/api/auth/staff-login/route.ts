@@ -2,7 +2,14 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { getStaffSessionToken, isValidStaffPasscode, STAFF_SESSION_SECONDS, getCashierPin, getCashierSessionToken, getExpectedCredentials } from '@/lib/staffAuth';
 import { timingSafeEqualStr } from '@/lib/ownerAuth';
-import { getExpectedOwnerCredentials, checkRateLimit, recordFailedAttempt, resetLoginAttempts } from '@/lib/ownerAuth';
+import {
+  getExpectedOwnerCredentials,
+  checkRateLimit,
+  recordFailedAttempt,
+  resetLoginAttempts,
+  fetchDynamicStationCredentials,
+  verifyPassword,
+} from '@/lib/ownerAuth';
 import { getClientIp } from '@/lib/env';
 
 export async function POST(req: NextRequest) {
@@ -25,11 +32,21 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Staff PIN or password is required.' }, { status: 400 });
     }
 
+    const stationAuth = await fetchDynamicStationCredentials();
     const { allowedPasswords } = getExpectedOwnerCredentials();
     const cashierPin = getCashierPin();
-    if (!isValidStaffPasscode(input, [...allowedPasswords, ...(cashierPin ? [cashierPin] : [])])) {
+
+    let authorized = false;
+    if (stationAuth?.captainPassword) {
+      // Strictly validate against the dedicated Captain password (Owner/POS passwords do not unlock Captain)
+      authorized = await verifyPassword(input, stationAuth.captainPassword);
+    } else {
+      authorized = isValidStaffPasscode(input, [...allowedPasswords, ...(cashierPin ? [cashierPin] : [])]);
+    }
+
+    if (!authorized) {
       await recordFailedAttempt(limiterKey);
-      return NextResponse.json({ error: 'Incorrect Staff PIN or Password. Access Denied.' }, { status: 401 });
+      return NextResponse.json({ error: 'Incorrect Captain PIN or Password. Access Denied.' }, { status: 401 });
     }
 
     await resetLoginAttempts(limiterKey);

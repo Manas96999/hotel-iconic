@@ -4,7 +4,7 @@ import {
   checkRateLimit,
   recordFailedAttempt,
   resetLoginAttempts,
-  verifyOwnerCredentialsAsync,
+  verifyPosCredentialsAsync,
   createPosToken,
 } from '@/lib/ownerAuth';
 
@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
     const password = String(body.password || '');
     if (!email || !password) return NextResponse.json({ error: 'Email and password are required.' }, { status: 400 });
 
-    if (!(await verifyOwnerCredentialsAsync(email, password))) {
+    if (!(await verifyPosCredentialsAsync(email, password))) {
       const failure = await recordFailedAttempt(ip);
       return NextResponse.json({ error: failure.locked
         ? 'Too many failed attempts. POS login is temporarily locked.'
