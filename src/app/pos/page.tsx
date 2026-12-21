@@ -630,7 +630,7 @@ export default function PetpoojaPOSPage() {
       const sorted = Array.from(bySession.values()).sort((a, b) => {
         const ta = new Date(getSettledOrderFinancials(a).settledTime || a.created_at).getTime();
         const tb = new Date(getSettledOrderFinancials(b).settledTime || b.created_at).getTime();
-        return tb - ta;
+        return ta - tb;
       });
       setSettledOrders(sorted);
     } catch {}

@@ -387,7 +387,7 @@ export default function SalesReport() {
           return paidAt >= startObj.getTime() && paidAt <= endObj.getTime();
         });
         consolidatedData = [...consolidateOrders(salesJson.orders || []), ...inRangePaidBills]
-          .sort((a, b) => new Date(b.settled_at || b.created_at).getTime() - new Date(a.settled_at || a.created_at).getTime());
+          .sort((a, b) => new Date(a.settled_at || a.created_at).getTime() - new Date(b.settled_at || b.created_at).getTime());
       } else error = new Error('Failed to load sales');
     } catch (e) { error = e; }
 

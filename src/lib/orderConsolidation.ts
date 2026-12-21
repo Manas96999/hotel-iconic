@@ -218,8 +218,8 @@ export function consolidateOrders(rawOrders: any[]): ConsolidatedBill[] {
     });
   });
 
-  // Sort by settled_at / created_at descending (newest first)
-  consolidated.sort((a, b) => new Date(b.settled_at || b.created_at).getTime() - new Date(a.settled_at || a.created_at).getTime());
+  // Sort by settled_at / created_at ascending (oldest first: #1, #2, #3...)
+  consolidated.sort((a, b) => new Date(a.settled_at || a.created_at).getTime() - new Date(b.settled_at || b.created_at).getTime());
 
   return consolidated;
 }
