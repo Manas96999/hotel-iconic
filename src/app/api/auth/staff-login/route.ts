@@ -25,8 +25,9 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { pin, password } = body;
+    const { pin, password, station } = body;
     const input = String(pin || password || '').trim();
+    const targetStation = String(station || 'staff').toLowerCase();
 
     if (!input) {
       return NextResponse.json({ error: 'Staff PIN or password is required.' }, { status: 400 });
@@ -37,8 +38,15 @@ export async function POST(req: NextRequest) {
     const cashierPin = getCashierPin();
 
     let authorized = false;
-    if (stationAuth?.captainPassword) {
-      // Strictly validate against the dedicated Captain password (Owner/POS passwords do not unlock Captain)
+    if (targetStation === 'pos') {
+      if (stationAuth?.posPassword) {
+        // Strictly validate POS lock screen against POS password (Captain password cannot unlock POS)
+        authorized = await verifyPassword(input, stationAuth.posPassword);
+      } else {
+        authorized = isValidStaffPasscode(input, [...allowedPasswords, ...(cashierPin ? [cashierPin] : [])]);
+      }
+    } else if (stationAuth?.captainPassword) {
+      // Strictly validate Captain / Staff against Captain password (Owner/POS passwords do not unlock Captain)
       authorized = await verifyPassword(input, stationAuth.captainPassword);
     } else {
       authorized = isValidStaffPasscode(input, [...allowedPasswords, ...(cashierPin ? [cashierPin] : [])]);
@@ -46,7 +54,9 @@ export async function POST(req: NextRequest) {
 
     if (!authorized) {
       await recordFailedAttempt(limiterKey);
-      return NextResponse.json({ error: 'Incorrect Captain PIN or Password. Access Denied.' }, { status: 401 });
+      return NextResponse.json({
+        error: targetStation === 'pos' ? 'Incorrect POS PIN or Password. Access Denied.' : 'Incorrect Captain PIN or Password. Access Denied.',
+      }, { status: 401 });
     }
 
     await resetLoginAttempts(limiterKey);

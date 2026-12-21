@@ -1,5 +1,6 @@
 export interface ConsolidatedBill {
   id: string;
+  invoice_no?: string;
   order_ids: number[];
   table_number: string;
   status: string;
@@ -190,9 +191,11 @@ export function consolidateOrders(rawOrders: any[]): ConsolidatedBill[] {
 
     const orderIds = orderGroup.map(o => o.id);
     const billId = orderGroup[0].settlementInfo?.bill_session_id || `BILL-${orderIds.join('-')}`;
+    const invoiceNo = orderGroup.find(o => o.settlementInfo?.invoice_no)?.settlementInfo?.invoice_no;
 
     consolidated.push({
       id: billId,
+      invoice_no: invoiceNo ? String(invoiceNo) : undefined,
       order_ids: orderIds,
       table_number: firstOrder.table_number,
       status: orderGroup.every(o => o.status === 'completed' || o.status === 'paid') ? 'completed' : firstOrder.status,

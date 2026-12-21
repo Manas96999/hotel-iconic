@@ -57,7 +57,12 @@ export default function StationSecurityGuard({
   }, [handleLock]);
 
   const handleSubmit = useCallback(async (code: string): Promise<PinResult> => {
-    const result = await staffLoginRequest(code);
+    const station: "pos" | "captain" | "staff" = /pos|cashier/i.test(stationName)
+      ? "pos"
+      : /captain/i.test(stationName)
+        ? "captain"
+        : "staff";
+    const result = await staffLoginRequest(code, station);
     if (result.ok) {
       sessionStorage.setItem("wb_station_unlocked", "true");
       setTimeout(() => {

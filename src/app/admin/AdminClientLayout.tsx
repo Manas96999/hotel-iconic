@@ -247,7 +247,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     { name: "Payment QR", href: "/admin/payment", icon: QrCode },
     { name: "Billing (AC / Day)", href: "/admin/billing", icon: BarChart },
     { name: "Printer Settings", href: "/admin/printers", icon: Printer },
-    { name: "Audit Log", href: "/admin/audit", icon: ShieldCheck },
     { name: "Data Backup", href: "/admin/backup", icon: Boxes },
   ];
 
@@ -693,6 +692,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 </label>
                 <input
                   type="text"
+                  autoComplete="off"
                   placeholder="Leave blank to keep existing POS/Owner email"
                   value={posEmailInput}
                   onChange={(e) => setPosEmailInput(e.target.value)}
@@ -706,6 +706,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 </label>
                 <input
                   type="password"
+                  autoComplete="new-password"
                   placeholder="Min 4 chars (leave blank to keep unchanged)"
                   value={posPwdInput}
                   onChange={(e) => setPosPwdInput(e.target.value)}
@@ -719,6 +720,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 </label>
                 <input
                   type="password"
+                  autoComplete="new-password"
                   placeholder="Min 4 chars (separate from POS & Owner)"
                   value={captainPwdInput}
                   onChange={(e) => setCaptainPwdInput(e.target.value)}

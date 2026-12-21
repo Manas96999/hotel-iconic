@@ -787,6 +787,7 @@ export default function SalesReport() {
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="bg-gray-50 text-gray-500 text-sm border-b border-gray-100">
+                      <th className="p-4 font-bold">Serial No.</th>
                       <th className="p-4 font-bold">Settled / Paid Time</th>
                       <th className="p-4 font-bold">Bill ID</th>
                       <th className="p-4 font-bold">Table / Channel</th>
@@ -800,9 +801,9 @@ export default function SalesReport() {
                   </thead>
                   <tbody className="text-sm">
                     {loading ? (
-                      <tr><td colSpan={9} className="p-8 text-center text-gray-400">Loading sales data...</td></tr>
+                      <tr><td colSpan={10} className="p-8 text-center text-gray-400">Loading sales data...</td></tr>
                     ) : orders.length === 0 ? (
-                      <tr><td colSpan={9} className="p-8 text-center text-gray-400 font-medium">No sales found in this date range.</td></tr>
+                      <tr><td colSpan={10} className="p-8 text-center text-gray-400 font-medium">No sales found in this date range.</td></tr>
                     ) : (
                       orders.map((o) => {
                         const paidDate = new Date(o.settled_at || o.created_at);
@@ -810,6 +811,9 @@ export default function SalesReport() {
 
                         return (
                           <tr key={o.id} className="border-b border-gray-50 hover:bg-gray-50 transition">
+                            <td className="p-4 font-mono font-black text-gray-900">
+                              {o.invoice_no ? `#${o.invoice_no}` : '—'}
+                            </td>
                             <td className="p-4">
                               <div className="font-bold text-gray-800">{paidDate.toLocaleDateString()}</div>
                               <div className="text-xs text-emerald-600 font-semibold">

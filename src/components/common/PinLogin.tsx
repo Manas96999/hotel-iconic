@@ -11,12 +11,12 @@ import { AlertCircle, Check, Crown, Delete, Eye, EyeOff, Loader2, Lock, ShieldCh
 export type PinResult = { ok: boolean; error?: string; retryAfterSeconds?: number };
 
 /** Calls the staff login API and normalises the response for the PIN pad. */
-export async function staffLoginRequest(code: string): Promise<PinResult> {
+export async function staffLoginRequest(code: string, station?: "pos" | "captain" | "staff"): Promise<PinResult> {
   try {
     const res = await fetch("/api/auth/staff-login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pin: code }),
+      body: JSON.stringify({ pin: code, station }),
     });
     let data: { success?: boolean; error?: string } = {};
     try { data = await res.json(); } catch { /* non-JSON error page */ }

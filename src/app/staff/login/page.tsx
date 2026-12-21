@@ -21,7 +21,12 @@ function StaffLoginContent() {
   const destination = DESTINATIONS[redirectTarget.split("?")[0]] || redirectTarget;
 
   const handleSubmit = useCallback(async (code: string): Promise<PinResult> => {
-    const result = await staffLoginRequest(code);
+    const station: "pos" | "captain" | "staff" = /^\/(pos|cashier)/i.test(redirectTarget)
+      ? "pos"
+      : /^\/captain/i.test(redirectTarget)
+        ? "captain"
+        : "staff";
+    const result = await staffLoginRequest(code, station);
     if (result.ok) {
       sessionStorage.setItem("wb_station_unlocked", "true");
       setTimeout(() => { window.location.href = redirectTarget; }, 450); // let the green "Unlocked" state show

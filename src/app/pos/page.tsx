@@ -3781,6 +3781,7 @@ export default function PetpoojaPOSPage() {
                   <table className="w-full text-left text-xs min-w-[550px]">
                     <thead className="bg-gray-50 border-b text-gray-500 font-bold uppercase text-[10px]">
                       <tr>
+                        <th className="p-2.5">Serial No.</th>
                         <th className="p-2.5">Invoice #</th>
                         <th className="p-2.5">Table / Source</th>
                         <th className="p-2.5">Time</th>
@@ -3797,6 +3798,9 @@ export default function PetpoojaPOSPage() {
 
                         return (
                           <tr key={ord.id} className="hover:bg-gray-50 transition">
+                            <td className="p-2.5 font-mono font-black text-gray-900">
+                              {fin.invoiceNo ? `#${fin.invoiceNo}` : '—'}
+                            </td>
                             <td className="p-2.5 font-mono font-bold text-gray-900">
                               #{ord.order_number || ord.id}
                               {ord.isDuePaymentEvent && (
