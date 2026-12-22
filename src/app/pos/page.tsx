@@ -3792,14 +3792,14 @@ export default function PetpoojaPOSPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100">
-                      {settledOrders.map((ord: any) => {
+                      {settledOrders.map((ord: any, idx: number) => {
                         const fin = getSettledOrderFinancials(ord);
                         const timeStr = new Date(fin.settledTime).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
 
                         return (
                           <tr key={ord.id} className="hover:bg-gray-50 transition">
                             <td className="p-2.5 font-mono font-black text-gray-900">
-                              {fin.invoiceNo ? `#${fin.invoiceNo}` : '—'}
+                              #{idx + 1}
                             </td>
                             <td className="p-2.5 font-mono font-bold text-gray-900">
                               #{ord.order_number || ord.id}
@@ -3926,7 +3926,7 @@ export default function PetpoojaPOSPage() {
                       })}
                       {settledOrders.length === 0 && (
                         <tr>
-                          <td colSpan={7} className="p-8 text-center text-gray-400">
+                          <td colSpan={8} className="p-8 text-center text-gray-400">
                             No settled bills recorded for today yet.
                           </td>
                         </tr>
@@ -3935,7 +3935,7 @@ export default function PetpoojaPOSPage() {
                     {settledOrders.length > 0 && (
                       <tfoot className="bg-gray-50 border-t-2 border-gray-200 font-black text-xs text-gray-900">
                         <tr>
-                          <td colSpan={3} className="p-3 text-right uppercase tracking-wider text-gray-600">
+                          <td colSpan={4} className="p-3 text-right uppercase tracking-wider text-gray-600">
                             Total ({registerMetrics.totalBills} Bills)
                           </td>
                           <td className="p-3 font-mono text-emerald-700">₹{registerMetrics.totalGrandSales}</td>
