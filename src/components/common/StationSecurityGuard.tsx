@@ -6,6 +6,21 @@ import { Lock, ArrowLeft } from "lucide-react";
 import toast from "react-hot-toast";
 import PinLogin, { staffLoginRequest, type PinResult } from "@/components/common/PinLogin";
 
+const OFFLINE_PIN_HASH_KEY = "wb_pos_offline_pin_hash";
+
+async function sha256Hex(input: string): Promise<string | null> {
+  try {
+    if (typeof crypto === "undefined" || !crypto.subtle) return null;
+    const data = new TextEncoder().encode(`wb_offline_pin:${input.trim()}`);
+    const digest = await crypto.subtle.digest("SHA-256", data);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  } catch {
+    return null;
+  }
+}
+
 export function lockCurrentStation() {
   if (typeof window !== "undefined") {
     sessionStorage.removeItem("wb_station_unlocked");
@@ -65,11 +80,38 @@ export default function StationSecurityGuard({
     const result = await staffLoginRequest(code, station);
     if (result.ok) {
       sessionStorage.setItem("wb_station_unlocked", "true");
+      if (station === "pos") {
+        const hash = await sha256Hex(code);
+        if (hash) {
+          try { localStorage.setItem(OFFLINE_PIN_HASH_KEY, hash); } catch {}
+        }
+      }
       setTimeout(() => {
         setIsUnlocked(true);
         toast.success(`${stationName} unlocked`, { icon: "🔓" });
       }, 450); // let the green "Unlocked" state show first
+      return result;
     }
+
+    // Offline PIN fallback for POS when connection is unavailable
+    const isOffline =
+      typeof navigator !== "undefined" &&
+      (!navigator.onLine || (result.error || "").toLowerCase().includes("no connection"));
+    if (station === "pos" && isOffline) {
+      try {
+        const savedHash = localStorage.getItem(OFFLINE_PIN_HASH_KEY);
+        const inputHash = await sha256Hex(code);
+        if (savedHash && inputHash && savedHash === inputHash) {
+          sessionStorage.setItem("wb_station_unlocked", "true");
+          setTimeout(() => {
+            setIsUnlocked(true);
+            toast.success(`${stationName} unlocked (Offline Mode)`, { icon: "📶" });
+          }, 450);
+          return { ok: true };
+        }
+      } catch {}
+    }
+
     return result;
   }, [stationName]);
 

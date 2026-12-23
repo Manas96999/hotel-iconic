@@ -9,7 +9,16 @@ import { usePayment } from "@/lib/usePayment";
 import { payQrImage, isStaticQr } from "@/lib/payment";
 import { editOrderItem } from "@/lib/orderEdit";
 import { reconcile, setPendingStatus, setPendingRemoved, clearPending } from "@/lib/pendingOps";
-import { newKey, enqueueOrder, isNetworkError } from "@/lib/offlineQueue";
+import {
+  newKey,
+  isNetworkError,
+  enqueueOfflineOrder,
+  enqueueOfflineSettle,
+  flushOfflineOps,
+  getOfflineOps,
+  onOfflineOpsChange,
+  pendingOfflineCount,
+} from "@/lib/offlineQueue";
 import React, { useState, useEffect, useRef } from "react";
 import { useLive } from "@/lib/useLive";
 import { 
@@ -152,6 +161,9 @@ export default function PetpoojaPOSPage() {
       : []
   );
   const [loading, setLoading] = useState(true);
+  const [isOnline, setIsOnline] = useState(true);
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [isSyncingOffline, setIsSyncingOffline] = useState(false);
 
   // Digital Clock
   const [currentTime, setCurrentTime] = useState<string>("");
@@ -341,6 +353,86 @@ export default function PetpoojaPOSPage() {
     };
   }, []);
 
+  // Register Service Worker, hydrate offline caches, and track online/sync status
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+
+    // Hydrate cached menu, sections, captains, and orders immediately for instant offline startup
+    try {
+      const cachedMenu = JSON.parse(localStorage.getItem('wb_pos_cache_menu') || 'null');
+      if (Array.isArray(cachedMenu) && cachedMenu.length > 0) setMenuItems(cachedMenu);
+    } catch {}
+    try {
+      const cachedSections = JSON.parse(localStorage.getItem('wb_pos_cache_sections') || 'null');
+      if (Array.isArray(cachedSections) && cachedSections.length > 0) setSections(cachedSections);
+    } catch {}
+    try {
+      const cachedCaptains = JSON.parse(localStorage.getItem('wb_pos_cache_captains') || 'null');
+      if (Array.isArray(cachedCaptains) && cachedCaptains.length > 0) setCaptainsList(cachedCaptains);
+    } catch {}
+    try {
+      const cachedOrders = JSON.parse(localStorage.getItem('wb_pos_cache_orders') || 'null');
+      if (Array.isArray(cachedOrders) && cachedOrders.length > 0) setOrders(cachedOrders);
+    } catch {}
+    try {
+      const cachedSettled = JSON.parse(localStorage.getItem('wb_pos_cache_settled') || 'null');
+      if (Array.isArray(cachedSettled) && cachedSettled.length > 0) setSettledOrders(cachedSettled);
+    } catch {}
+
+    setIsOnline(navigator.onLine);
+    setPendingSyncCount(pendingOfflineCount());
+
+    const runSync = async () => {
+      if (!navigator.onLine) return;
+      if (pendingOfflineCount() === 0) return;
+      setIsSyncingOffline(true);
+      try {
+        const sent = await flushOfflineOps();
+        if (sent > 0) {
+          toast.success(`Synced ${sent} offline operation(s) to server!`, { icon: "☁️" });
+          fetchOrders();
+          fetchSettledOrders();
+        }
+      } finally {
+        setIsSyncingOffline(false);
+        setPendingSyncCount(pendingOfflineCount());
+      }
+    };
+
+    const handleOnline = () => {
+      setIsOnline(true);
+      void runSync();
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+    };
+
+    const unsubOps = onOfflineOpsChange(() => setPendingSyncCount(pendingOfflineCount()));
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    if (navigator.onLine && pendingOfflineCount() > 0) {
+      void runSync();
+    }
+
+    const syncInterval = setInterval(() => {
+      if (navigator.onLine && pendingOfflineCount() > 0) {
+        void runSync();
+      }
+    }, 10000);
+
+    return () => {
+      unsubOps();
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      clearInterval(syncInterval);
+    };
+  }, []);
+
   // Load orders, menu & dynamic captains
   useEffect(() => {
     fetchOrders();
@@ -365,6 +457,7 @@ export default function PetpoojaPOSPage() {
         if (data.success && Array.isArray(data.captains) && data.captains.length > 0) {
           const list = ["Cashier Counter", ...data.captains.filter((c: string) => c !== "Cashier Counter")];
           setCaptainsList(list);
+          try { localStorage.setItem('wb_pos_cache_captains', JSON.stringify(list)); } catch {}
         }
       })
       .catch(() => {});
@@ -375,6 +468,7 @@ export default function PetpoojaPOSPage() {
       .then(data => {
         if (data.success && Array.isArray(data.sections) && data.sections.length > 0) {
           setSections(data.sections);
+          try { localStorage.setItem('wb_pos_cache_sections', JSON.stringify(data.sections)); } catch {}
         }
       })
       .catch(() => {});
@@ -424,6 +518,32 @@ export default function PetpoojaPOSPage() {
       "kot",
       order.id,
     );
+  };
+
+  const overlayPendingOfflineOrders = (serverList: any[]): any[] => {
+    const ops = getOfflineOps();
+    if (ops.length === 0) return serverList;
+    const settledLocalIds = new Set<string>();
+    const settledClientKeys = new Set<string>();
+    for (const op of ops) {
+      if (op.type === 'settle') {
+        op.orderIds.forEach(id => settledLocalIds.add(String(id)));
+        op.clientKeys.forEach(ck => settledClientKeys.add(ck));
+      }
+    }
+    const merged = serverList.filter(o =>
+      !settledLocalIds.has(String(o.id)) && (!o.client_key || !settledClientKeys.has(String(o.client_key)))
+    );
+    const seenKeys = new Set(merged.map(o => o.client_key).filter(Boolean));
+    for (const op of ops) {
+      if (op.type === 'order') {
+        if (settledLocalIds.has(String(op.localOrderId)) || settledClientKeys.has(op.clientKey)) continue;
+        if (!seenKeys.has(op.clientKey) && op.localOrder) {
+          merged.push(op.localOrder);
+        }
+      }
+    }
+    return merged;
   };
 
   const fetchOrders = async () => {
@@ -482,7 +602,9 @@ export default function PetpoojaPOSPage() {
             }
           }
           billingSeenRef.current = billingNow;
-          setOrders(reconcile(json.orders));
+          const nextOrders = overlayPendingOfflineOrders(reconcile(json.orders));
+          setOrders(nextOrders);
+          try { localStorage.setItem('wb_pos_cache_orders', JSON.stringify(nextOrders)); } catch {}
         }
       }
     } catch {}
@@ -627,12 +749,27 @@ export default function PetpoojaPOSPage() {
         });
       }
 
-      const sorted = Array.from(bySession.values()).sort((a, b) => {
+      const ops = getOfflineOps();
+      const serverSessions = Array.from(bySession.values());
+      const existingSessionIds = new Set(serverSessions.map(s => String(s.billSessionId || s.id)));
+      for (const op of ops) {
+        if (op.type === 'settle' && Array.isArray(op.settledSnapshot)) {
+          for (const snap of op.settledSnapshot) {
+            const sid = String(snap.billSessionId || snap.id || '');
+            if (sid && !existingSessionIds.has(sid)) {
+              serverSessions.push(snap);
+            }
+          }
+        }
+      }
+
+      const sorted = serverSessions.sort((a, b) => {
         const ta = new Date(getSettledOrderFinancials(a).settledTime || a.created_at).getTime();
         const tb = new Date(getSettledOrderFinancials(b).settledTime || b.created_at).getTime();
         return ta - tb;
       });
       setSettledOrders(sorted);
+      try { localStorage.setItem('wb_pos_cache_settled', JSON.stringify(sorted)); } catch {}
     } catch {}
   };
 
@@ -653,6 +790,7 @@ export default function PetpoojaPOSPage() {
             ignore_discount: d.ignore_discount === true,
           }));
           setMenuItems(formatted);
+          try { localStorage.setItem('wb_pos_cache_menu', JSON.stringify(formatted)); } catch {}
           return;
         }
       }
@@ -1137,14 +1275,63 @@ export default function PetpoojaPOSPage() {
         });
       } catch (netErr) {
         if (isNetworkError(netErr)) {
-          // No connection: keep the order on this device and send it automatically when back online
+          // No connection: save locally, update running table & print KOT via QZ Tray, then auto-sync when online
           clearPosKotIntent(idemKey);
           posKotIntentKey = null;
-          enqueueOrder(idemKey, orderBody);
-          toast("Offline — order saved on this device, will reach the kitchen automatically", { icon: "📶", duration: 1000 });
+          const localId = -Date.now();
+          const localOrderNum = Math.floor(100000 + Math.random() * 899999);
+          const localOrder = {
+            id: localId,
+            order_number: localOrderNum,
+            table_number: targetTable,
+            status: "received",
+            items: JSON.stringify(formattedItems),
+            created_at: new Date().toISOString(),
+            client_key: idemKey,
+            _offline: true,
+          };
+          enqueueOfflineOrder({
+            localOrderId: localId,
+            clientKey: idemKey,
+            body: orderBody,
+            localOrder,
+          });
+          setOrders(prev => {
+            const next = [...prev, localOrder];
+            try { localStorage.setItem('wb_pos_cache_orders', JSON.stringify(next)); } catch {}
+            return next;
+          });
+          if (!skipPrint) {
+            await printKOTSlip(
+              targetTable,
+              localOrderNum,
+              localId,
+              cartItems,
+              cookingNotes,
+              selectedCaptain,
+              isRunningTable ? "running" : "normal",
+            );
+            if (isParcelOrder && !opts?.skipBillPrint) {
+              const billOrders = [...snapOrders, localOrder];
+              await printOfficialInvoice(
+                targetTable,
+                billOrders,
+                snapSubtotal,
+                snapDiscount,
+                snapGst,
+                snapServiceCharge,
+                snapGrandTotal,
+              );
+            }
+          }
+          toast("Offline — KOT saved & printed locally, will sync automatically", { icon: "📶", duration: 1800 });
           resetCart();
           setCookingNotes("");
-          return null;
+          if (!opts?.deferClearTable) {
+            setSelectedTable(null);
+            setActiveView('tables');
+          }
+          return { id: localId, order: localOrder };
         }
         throw netErr;
       }
@@ -1333,6 +1520,82 @@ export default function PetpoojaPOSPage() {
       fetchOrders();
       fetchSettledOrders();
     } catch (e: any) {
+      if (isNetworkError(e)) {
+        const settledAt = new Date().toISOString();
+        const billSessionId = `OFFLINE-${Date.now().toString(36).toUpperCase()}`;
+        const matchingOrders = orders.filter(o => orderIds.includes(o.id) || o.table_number === tableNumber);
+        const clientKeys = matchingOrders.map(o => o.client_key).filter(Boolean);
+        const allItems: any[] = [];
+        for (const o of matchingOrders) {
+          try {
+            const parsed = typeof o.items === 'string' ? JSON.parse(o.items) : o.items;
+            if (Array.isArray(parsed)) allItems.push(...parsed);
+          } catch {}
+        }
+        const settlementMeta = {
+          id: 'SETTLEMENT_INFO',
+          settled_at: settledAt,
+          bill_session_id: billSessionId,
+          payment_method: paymentMethod,
+          subtotal: financials?.subtotal ?? 0,
+          discount: financials?.discount ?? 0,
+          gst: financials?.gst ?? 0,
+          service_charge: financials?.serviceCharge ?? 0,
+          grand_total: financials?.grandTotal ?? 0,
+          split_cash: splitDetails?.cash,
+          split_upi: splitDetails?.upi,
+        };
+        const offlineSettledRow = {
+          id: matchingOrders[0]?.id || -Date.now(),
+          order_number: matchingOrders[0]?.order_number || Math.floor(100000 + Math.random() * 899999),
+          table_number: tableNumber,
+          status: 'completed',
+          created_at: matchingOrders[0]?.created_at || settledAt,
+          items: JSON.stringify([...allItems.filter(it => it?.id !== 'SETTLEMENT_INFO'), settlementMeta]),
+          allOrders: matchingOrders,
+          orderIds,
+          billSessionId,
+          _offline: true,
+        };
+
+        enqueueOfflineSettle({
+          tableNumber,
+          orderIds,
+          clientKeys,
+          body: {
+            status: 'completed',
+            paymentMethod,
+            customerPhone: customerPhoneNum || customerPhone,
+            ...(financials || {}),
+            acCharge: billing.acEnabled ? applyAc : undefined,
+            splitCash: splitDetails?.cash,
+            splitUpi: splitDetails?.upi,
+          },
+          settledSnapshot: [offlineSettledRow],
+        });
+
+        setOrders(prev => {
+          const next = prev.filter(o => !orderIds.includes(o.id) && o.table_number !== tableNumber);
+          try { localStorage.setItem('wb_pos_active_backup', JSON.stringify(next)); } catch {}
+          try { localStorage.setItem('wb_pos_cache_orders', JSON.stringify(next)); } catch {}
+          return next;
+        });
+        setSettledOrders(prev => {
+          const next = [...prev, offlineSettledRow];
+          try { localStorage.setItem('wb_pos_cache_settled', JSON.stringify(next)); } catch {}
+          return next;
+        });
+
+        toast.success(`Offline — Table ${tableNumber} settled locally (will sync when online)`, { icon: "📶" });
+        setSelectedTable(null);
+        resetCart();
+        setDiscountPercent(0);
+        setCustomDiscountAmt(0);
+        setCustomerPhone("");
+        setCustomerName("");
+        return;
+      }
+
       clearPending(orderIds);
       fetchOrders();
       toast.error(e.message || "Failed to mark as paid");
@@ -2082,7 +2345,34 @@ export default function PetpoojaPOSPage() {
               </span>
             </div>
             <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] text-gray-400">
-              <span className="font-mono text-emerald-400 font-bold">● ONLINE</span>
+              {!isOnline ? (
+                <span className="font-mono text-amber-300 font-black bg-amber-950/70 border border-amber-500/40 px-1.5 py-0.5 rounded">
+                  ● OFFLINE{pendingSyncCount > 0 ? ` • ${pendingSyncCount} Pending` : ''}
+                </span>
+              ) : pendingSyncCount > 0 ? (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setIsSyncingOffline(true);
+                    try {
+                      const sent = await flushOfflineOps();
+                      if (sent > 0) {
+                        toast.success(`Synced ${sent} offline operation(s)!`);
+                        fetchOrders();
+                        fetchSettledOrders();
+                      }
+                    } finally {
+                      setIsSyncingOffline(false);
+                      setPendingSyncCount(pendingOfflineCount());
+                    }
+                  }}
+                  className="font-mono text-sky-300 font-black bg-sky-950/70 border border-sky-500/40 px-1.5 py-0.5 rounded hover:bg-sky-900/70 transition"
+                >
+                  {isSyncingOffline ? `↻ SYNCING (${pendingSyncCount})...` : `↻ SYNC PENDING (${pendingSyncCount})`}
+                </button>
+              ) : (
+                <span className="font-mono text-emerald-400 font-bold">● ONLINE</span>
+              )}
               <span className="hidden sm:inline">•</span>
               <span className="font-mono text-gray-300 hidden sm:inline">{currentTime || "12:00 PM"}</span>
             </div>
