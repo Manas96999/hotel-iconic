@@ -1285,6 +1285,7 @@ export default function PetpoojaPOSPage() {
             order_number: localOrderNum,
             table_number: targetTable,
             status: "received",
+            total_amount: cartSubtotal,
             items: JSON.stringify(formattedItems),
             created_at: new Date().toISOString(),
             client_key: idemKey,
@@ -1532,16 +1533,37 @@ export default function PetpoojaPOSPage() {
             if (Array.isArray(parsed)) allItems.push(...parsed);
           } catch {}
         }
+        const itemsSubtotal = roundMoney(
+          allItems.reduce((sum, it) => {
+            if (!it || ['NOTE', 'SETTLEMENT_INFO', 'PAYMENT_METHOD', 'CUSTOMER_INFO', 'DUE_PAYMENT'].includes(String(it.id))) return sum;
+            const price = Number(it.price || 0);
+            const qty = Number(it.qty ?? it.quantity ?? 1);
+            return Number.isFinite(price) && Number.isFinite(qty) && qty > 0 ? sum + price * qty : sum;
+          }, 0)
+        );
+        const ordersSubtotal = roundMoney(
+          matchingOrders.reduce((sum, o) => sum + Number(o.total_amount || 0), 0)
+        );
+        const fallbackSubtotal = itemsSubtotal > 0 ? itemsSubtotal : ordersSubtotal;
+        const resolvedSubtotal = financials?.subtotal ?? fallbackSubtotal;
+        const resolvedDiscount = financials?.discount ?? 0;
+        const netFood = Math.max(0, resolvedSubtotal - resolvedDiscount);
+        const resolvedAc = billing.acEnabled && applyAc ? acAmount(netFood, billing) : 0;
+        const resolvedGst = financials?.gst ?? Math.round((netFood + resolvedAc) * 0.05);
+        const resolvedSc = financials?.serviceCharge ?? 0;
+        const resolvedGrandTotal = financials?.grandTotal ?? Math.round(netFood + resolvedAc + resolvedGst + resolvedSc);
+
         const settlementMeta = {
           id: 'SETTLEMENT_INFO',
           settled_at: settledAt,
           bill_session_id: billSessionId,
           payment_method: paymentMethod,
-          subtotal: financials?.subtotal ?? 0,
-          discount: financials?.discount ?? 0,
-          gst: financials?.gst ?? 0,
-          service_charge: financials?.serviceCharge ?? 0,
-          grand_total: financials?.grandTotal ?? 0,
+          subtotal: resolvedSubtotal,
+          discount: resolvedDiscount,
+          gst: resolvedGst,
+          service_charge: resolvedSc,
+          ac_charge: resolvedAc,
+          grand_total: resolvedGrandTotal,
           split_cash: splitDetails?.cash,
           split_upi: splitDetails?.upi,
         };
