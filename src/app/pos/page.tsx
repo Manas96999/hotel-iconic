@@ -1707,6 +1707,11 @@ export default function PetpoojaPOSPage() {
   };
 
   // 4. PRINT 80MM PETPOOJA GST INVOICE WITH DYNAMIC UPI QR
+  const printingBillLockRef = useRef<{ inFlight: boolean; lastPrintedAt: number }>({
+    inFlight: false,
+    lastPrintedAt: 0,
+  });
+
   const printOfficialInvoice = async (
     tableNumber: string, 
     groupOrders: any[], 
@@ -1719,6 +1724,12 @@ export default function PetpoojaPOSPage() {
     splitDetails?: { cash: number; upi: number },
     skipBillingStatusUpdate = false,
   ) => {
+    const lock = printingBillLockRef.current;
+    if (lock.inFlight || Date.now() - lock.lastPrintedAt < 2000) {
+      return;
+    }
+    lock.inFlight = true;
+    try {
     const now = new Date();
     const day = String(now.getDate()).padStart(2, '0');
     const month = String(now.getMonth() + 1).padStart(2, '0');
@@ -1928,10 +1939,17 @@ export default function PetpoojaPOSPage() {
     if (billPrintResult !== "manual") return;
 
     const printWindow = window.open('', '', 'width=420,height=700');
-    if (!printWindow) return toast.error('Please allow popups to print receipts');
+    if (!printWindow) {
+      toast.error('Please allow popups to print receipts');
+      return;
+    }
     printWindow.document.open();
     printWindow.document.write(invoiceHtml);
     printWindow.document.close();
+    } finally {
+      printingBillLockRef.current.inFlight = false;
+      printingBillLockRef.current.lastPrintedAt = Date.now();
+    }
   };
 
   const openEditSettledBillModal = (ord: any) => {
@@ -2322,12 +2340,14 @@ export default function PetpoojaPOSPage() {
       if (e.key === "F6" || e.key === "F3") {
         e.preventDefault();
         e.stopPropagation();
+        if (e.repeat) return;
         shortcutHandlersRef.current.punchKotPrint();
         return;
       }
       if (e.key === "F2") {
         e.preventDefault();
         e.stopPropagation();
+        if (e.repeat) return;
         shortcutHandlersRef.current.printBill();
         return;
       }
