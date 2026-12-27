@@ -451,17 +451,21 @@ export default function SalesReport() {
     let consolidatedData: ConsolidatedBill[] | null = null;
     let error: any = null;
     try {
-      const [salesRes, paidRes, billingRes] = await Promise.all([
+      const [salesRes, paidRes, billingRes, tablesRes] = await Promise.all([
         fetch(`/api/orders?status=completed&limit=5000&from=${encodeURIComponent(startObj.toISOString())}&to=${encodeURIComponent(endObj.toISOString())}`, { cache: 'no-store' }),
         fetch('/api/orders?status=paid&limit=5000', { cache: 'no-store' }),
         fetch('/api/billing-settings', { cache: 'no-store' }).catch(() => null),
+        fetch('/api/admin/tables', { cache: 'no-store' }).catch(() => null),
       ]);
-      const [salesJson, paidJson, billingJson] = await Promise.all([
+      const [salesJson, paidJson, billingJson, tablesJson] = await Promise.all([
         salesRes.ok ? salesRes.json() : null,
         paidRes.ok ? paidRes.json() : null,
         billingRes && billingRes.ok ? billingRes.json().catch(() => null) : null,
+        tablesRes && tablesRes.ok ? tablesRes.json().catch(() => null) : null,
       ]);
-      if (Array.isArray(billingJson?.tableSections) && billingJson.tableSections.length > 0) {
+      if (Array.isArray(tablesJson?.sections) && tablesJson.sections.length > 0) {
+        setSections(tablesJson.sections);
+      } else if (Array.isArray(billingJson?.tableSections) && billingJson.tableSections.length > 0) {
         setSections(billingJson.tableSections);
       }
       if (salesJson?.success && paidJson?.success) {

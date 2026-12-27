@@ -558,11 +558,10 @@ export function buildKitchenKotHtml(payload: KotPayload): string {
       </button>
     </div>
     <div class="center bold" style="font-size:15px; letter-spacing: 0.4px;">${escapeHtml(headingTitle)}</div>
-    ${kotType === "modified" ? `<div class="center" style="font-size:11px; font-weight:700; margin-top:2px;">On ${escapeHtml(dateTimeStr)}</div>` : ""}
+    <div class="center bold" style="font-size:15px; margin-top:2px;">${escapeHtml(tableNoLine)}</div>
     <div class="center" style="font-size:11px; margin-top:2px;">${escapeHtml(dateTimeStr)}</div>
     <div class="center bold" style="font-size:14px; margin-top:2px;">KOT - ${escapeHtml(payload.orderNumber)}</div>
     <div class="center bold" style="font-size:12px; margin-top:2px;">${escapeHtml(orderType)}</div>
-    <div class="center bold" style="font-size:14px; margin-top:2px;">${escapeHtml(tableNoLine)}</div>
     ${kotType === "normal" ? `<div class="center" style="font-size:11px; font-weight:700; color:#000; margin-top:2px;">${escapeHtml(BRAND.upperName)}${payload.captain ? ` • ${escapeHtml(payload.captain)}` : ""}</div>` : ""}
     <div class="divider"></div>
     <table>
@@ -679,11 +678,10 @@ export function buildBillingKotHtml(payload: KotPayload): string {
       </button>
     </div>
     <div class="center bold" style="font-size:15px; letter-spacing: 0.4px;">${escapeHtml(headingTitle)}</div>
-    ${kotType === "modified" ? `<div class="center" style="font-size:11px; font-weight:700; margin-top:2px;">On ${escapeHtml(dateTimeStr)}</div>` : ""}
+    <div class="center bold" style="font-size:15px; margin-top:2px;">${escapeHtml(tableNoLine)}</div>
     <div class="center" style="font-size:11px; margin-top:2px;">${escapeHtml(dateTimeStr)}</div>
     <div class="center bold" style="font-size:14px; margin-top:2px;">KOT - ${escapeHtml(payload.orderNumber)}</div>
     <div class="center bold" style="font-size:12px; margin-top:2px;">${escapeHtml(orderType)}</div>
-    <div class="center bold" style="font-size:14px; margin-top:2px;">${escapeHtml(tableNoLine)}</div>
     <div class="divider"></div>
     <table>
       <thead>
@@ -778,11 +776,10 @@ export function buildKitchenEscPosText(payload: KotPayload): string {
   const lines = [
     "\x1B\x40\x1B\x45\x01", // ESC @ initialize printer + ESC E 1 bold/emphasized ON
     centerLine(headingTitle),
-    ...(kotType === "modified" ? [centerLine(`On ${dateTimeStr}`)] : []),
+    centerLine(tableNoLine),
     centerLine(dateTimeStr),
     centerLine(`KOT - ${payload.orderNumber}`),
     centerLine(orderType),
-    centerLine(tableNoLine),
     ...(kotType === "normal" ? [centerLine(BRAND.upperName)] : []),
     "------------------------------------------",
     "Item                   Special Note   Qty.",
@@ -814,11 +811,10 @@ export function buildBillingEscPosText(payload: KotPayload): string {
   const lines = [
     "\x1B\x40\x1B\x45\x01", // ESC @ initialize printer + ESC E 1 bold/emphasized ON
     centerLine(headingTitle),
-    ...(kotType === "modified" ? [centerLine(`On ${dateTimeStr}`)] : []),
+    centerLine(tableNoLine),
     centerLine(dateTimeStr),
     centerLine(`KOT - ${payload.orderNumber}`),
     centerLine(orderType),
-    centerLine(tableNoLine),
     "------------------------------------------",
     "Item                   Special Note   Qty.",
     "------------------------------------------",

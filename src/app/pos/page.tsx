@@ -506,10 +506,14 @@ export default function PetpoojaPOSPage() {
       }));
 
     if (foodItems.length === 0) return;
+    const rawTable = String(order.table_number || "");
+    const displayTable = /^(Swiggy|Zomato|Takeaway)/i.test(rawTable)
+      ? rawTable
+      : formatPosTableLabel(rawTable, getSectionNameForTable(rawTable, sections));
     dispatchKitchenKotPrint(
       {
         orderNumber: order.order_number || order.id,
-        tableNumber: String(order.table_number || ""),
+        tableNumber: displayTable,
         items: foodItems,
         notes,
         timestamp: order.created_at,
@@ -1061,10 +1065,15 @@ export default function PetpoojaPOSPage() {
       };
     });
 
+    const rawTable = String(tableNumber || "");
+    const displayTable = /^(Swiggy|Zomato|Takeaway)/i.test(rawTable)
+      ? rawTable
+      : formatPosTableLabel(rawTable, getSectionNameForTable(rawTable, sections));
+
     await dispatchKitchenKotPrint(
       {
         orderNumber,
-        tableNumber,
+        tableNumber: displayTable,
         items: kotItems,
         notes,
         captain,
