@@ -9,6 +9,50 @@ import { useBilling } from "@/lib/useBilling";
 import { DEFAULT_TABLE_SECTIONS, formatPosTableLabel, getSectionNameForTable, TableSection } from "@/lib/tableConfig";
 import { businessDate } from "@/lib/businessDay";
 import { consolidateOrders, ConsolidatedBill } from "@/lib/orderConsolidation";
+import { printFinalCustomerBill } from "@/lib/printerService";
+import jsPDF from "jspdf";
+
+function escapeHtml(str: unknown): string {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function formatBillDateTime(ts: string): string {
+  const now = new Date(ts);
+  if (Number.isNaN(now.getTime())) return "";
+  const day = String(now.getDate()).padStart(2, "0");
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const year = String(now.getFullYear()).slice(-2);
+  let hours = now.getHours();
+  const minutes = String(now.getMinutes()).padStart(2, "0");
+  const ampm = hours >= 12 ? "PM" : "AM";
+  hours = hours % 12 || 12;
+  return `${day}/${month}/${year} ${String(hours).padStart(2, "0")}:${minutes} ${ampm}`;
+}
+
+function getBillTaxSummary(bill: ConsolidatedBill) {
+  const subTot = Math.round((Number(bill.subtotal) || 0) * 100) / 100;
+  const discAmt = Math.round((Number(bill.discount) || 0) * 100) / 100;
+  const gstAmt = Math.round((Number(bill.gst) || 0) * 100) / 100;
+  const scAmt = Math.round((Number(bill.service_charge) || 0) * 100) / 100;
+  const gTotal = Math.round((Number(bill.grand_total) || 0) * 100) / 100;
+  const netFood = Math.max(0, subTot - discAmt);
+  const acAmt = Number(bill.ac_charge) > 0
+    ? Math.round(Number(bill.ac_charge) * 100) / 100
+    : Math.max(0, Math.round(gTotal - netFood - gstAmt - scAmt));
+  const cgst = ((netFood + acAmt) * 0.025).toFixed(2);
+  const sgst = ((netFood + acAmt) * 0.025).toFixed(2);
+  const exactTax = Number(cgst) + Number(sgst);
+  const exactSum = netFood + acAmt + exactTax + scAmt;
+  const roundOff = (gTotal - exactSum).toFixed(2);
+  const payMethod = bill.payment_method && bill.payment_method !== "UNKNOWN" ? bill.payment_method : "";
+  const paidLabel = payMethod === "SPLIT" ? "PAID" : payMethod ? `PAID • ${payMethod}` : "";
+  return { subTot, discAmt, gstAmt, scAmt, gTotal, acAmt, cgst, sgst, roundOff, payMethod, paidLabel };
+}
 
 function toLocalDateString(d: Date): string {
   const year = d.getFullYear();
@@ -71,7 +115,8 @@ export default function SalesReport() {
   const [totalUpi, setTotalUpi] = useState(0);
   const [totalOther, setTotalOther] = useState(0);
   const [totalOrders, setTotalOrders] = useState(0);
-  const dayStartHour = useBilling().dayStartHour;
+  const billing = useBilling();
+  const dayStartHour = billing.dayStartHour;
 
   useEffect(() => {
     // Default to current month using local date representation
@@ -435,6 +480,278 @@ export default function SalesReport() {
     link.click();
     document.body.removeChild(link);
     toast.success("Item-Wise Sales CSV Exported!");
+  };
+
+  const printPreviousBill = async (bill: ConsolidatedBill) => {
+    const rawTable = String(bill.table_number || "");
+    const isDelivery = Boolean(rawTable.match(/^(Swiggy|Zomato|Takeaway)/i));
+    const orderType = isDelivery ? rawTable : "Dine-in";
+    const location = isDelivery ? "Counter" : `Table ${formatTable(rawTable)}`;
+    const formattedDate = formatBillDateTime(bill.settled_at || bill.created_at);
+    const { subTot, discAmt, scAmt, gTotal, acAmt, cgst, sgst, roundOff, paidLabel } = getBillTaxSummary(bill);
+
+    const itemsRows = (bill.items || [])
+      .map((it) => {
+        const qty = Math.round(Number(it.qty || 1) * 1000) / 1000;
+        const rate = Number(it.price || 0);
+        const amt = Math.round(rate * qty * 100) / 100;
+        return `
+      <tr>
+        <td style="padding: 4px 0; text-align: left; font-weight: 700; word-break: break-word;">${escapeHtml(it.name)}</td>
+        <td style="padding: 4px 0; text-align: center; font-weight: 700;">${escapeHtml(qty)}</td>
+        <td style="padding: 4px 0; text-align: right; font-weight: 700;">${escapeHtml(rate)}</td>
+        <td style="padding: 4px 0; text-align: right; font-weight: 800;">${amt}</td>
+      </tr>
+    `;
+      })
+      .join("");
+
+    const invoiceHtml = `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>Bill - ${escapeHtml(location)}</title>
+          <style>
+            @page { margin: 0; size: ${isDelivery ? "72mm auto" : "80mm auto"}; }
+            * { box-sizing: border-box; }
+            html, body { width: 100%; max-width: 100%; overflow-x: hidden; background: #fff; }
+            @media print { .no-print { display: none !important; } }
+            body {
+              font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, monospace;
+              color: #000;
+              font-weight: 700;
+              width: 70mm;
+              max-width: 100%;
+              margin: 0 auto;
+              padding: 2mm 2mm;
+              font-size: 13px;
+              line-height: 1.38;
+              overflow: hidden;
+            }
+            .text-center { text-align: center; }
+            .text-right { text-align: right; }
+            .text-left { text-align: left; }
+            .bold { font-weight: 900; }
+            .divider { border-bottom: 1.5px dashed #000; margin: 7px 0; }
+            .header-title { font-size: 18px; font-weight: 900; letter-spacing: 0.4px; margin: 0 0 3px 0; color: #000; }
+            .header-sub { font-size: 11px; font-weight: 700; color: #000; margin: 1.5px 0; line-height: 1.28; }
+            .meta-grid { width: 100%; font-size: 12px; font-weight: 700; color: #000; margin: 4px 0; }
+            .meta-grid td { padding: 2px 0; color: #000; }
+            .items-table { width: 100%; max-width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; font-weight: 700; color: #000; margin: 4px 0; }
+            .items-table th { font-size: 11.5px; font-weight: 900; text-transform: uppercase; padding: 4px 0; border-top: 1.5px dashed #000; border-bottom: 1.5px dashed #000; color: #000; }
+            .items-table th, .items-table td { overflow-wrap: anywhere; }
+            .items-table th:not(:first-child), .items-table td:not(:first-child) { white-space: nowrap; }
+            .calc-row, .total-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 2mm; width: 100%; padding: 2px 0; color: #000; }
+            .calc-row { font-size: 12px; font-weight: 700; }
+            .calc-row > :last-child, .total-row > :last-child { text-align: right; white-space: nowrap; }
+            .calc-row > :first-child, .total-row > :first-child { min-width: 0; overflow-wrap: anywhere; }
+            .total-row { font-size: 15.5px; font-weight: 900; padding: 4px 0; }
+            .footer-text { font-size: 12.5px; font-weight: 900; margin: 6px 0 2px 0; color: #000; }
+          </style>
+        </head>
+        <body>
+          <div class="text-center">
+            <div class="header-title">${escapeHtml(BRAND.name)}</div>
+            <div class="header-sub">${escapeHtml(BRAND.fullAddress)}</div>
+            ${(BRAND.gstin || BRAND.fssai) ? `<div class="header-sub">${escapeHtml([BRAND.gstin ? `GSTIN: ${BRAND.gstin}` : "", BRAND.fssai ? `FSSAI: ${BRAND.fssai}` : ""].filter(Boolean).join(" • "))}</div>` : ""}
+            <div class="header-sub">Contact: ${escapeHtml(BRAND.phone)}</div>
+          </div>
+          <div class="divider"></div>
+          <div class="text-center bold" style="font-size: 13px; letter-spacing: 1.5px; margin: 2px 0;">TAX INVOICE</div>
+          <div class="divider"></div>
+          <table class="meta-grid">
+            <tr><td class="text-left" style="width:35%;">Date</td><td class="text-right bold">${escapeHtml(formattedDate)}</td></tr>
+            <tr><td class="text-left">Type</td><td class="text-right bold">${escapeHtml(orderType)}</td></tr>
+            <tr><td class="text-left">Location</td><td class="text-right bold">${escapeHtml(location)}</td></tr>
+          </table>
+          <table class="items-table">
+            <thead>
+              <tr>
+                <th class="text-left" style="width: 48%;">Item</th>
+                <th class="text-center" style="width: 14%;">Qty</th>
+                <th class="text-right" style="width: 18%;">Rate</th>
+                <th class="text-right" style="width: 20%;">Amt</th>
+              </tr>
+            </thead>
+            <tbody>${itemsRows}</tbody>
+          </table>
+          <div class="divider"></div>
+          <div class="calc-row"><span>Subtotal</span><span>₹${subTot}</span></div>
+          ${discAmt > 0 ? `<div class="calc-row" style="font-weight:900;"><span>Discount</span><span>-₹${discAmt}</span></div>` : ""}
+          <div class="calc-row"><span>CGST (2.5%)</span><span>₹${cgst}</span></div>
+          <div class="calc-row"><span>SGST (2.5%)</span><span>₹${sgst}</span></div>
+          ${acAmt > 0 ? `<div class="calc-row"><span>${escapeHtml(billing.acLabel)}</span><span>₹${acAmt}</span></div>` : ""}
+          ${scAmt > 0 ? `<div class="calc-row"><span>Service Charge (5%)</span><span>₹${scAmt}</span></div>` : ""}
+          ${Number(roundOff) !== 0 ? `<div class="calc-row"><span>Round Off</span><span>${roundOff}</span></div>` : ""}
+          <div class="divider"></div>
+          <div class="total-row"><span>GRAND TOTAL</span><span>₹${gTotal}</span></div>
+          <div class="divider"></div>
+          ${paidLabel ? `<div class="text-center bold" style="font-size: 13px; margin: 4px 0 2px 0; letter-spacing: 0.5px; border: 1.5px solid #000; padding: 3px 4px; border-radius: 4px;">${escapeHtml(paidLabel)}</div>` : ""}
+          <div class="text-center bold" style="font-size: 10.5px; color: #000; margin-bottom: 4px;">Taxes as applicable</div>
+          <div class="text-center"><div class="footer-text">Thank you! Please visit again!</div></div>
+          <script>
+            window.onload = function() {
+              window.focus();
+              setTimeout(function() { window.print(); window.close(); }, 350);
+            };
+          </script>
+        </body>
+      </html>
+    `;
+
+    const res = await printFinalCustomerBill("bill", invoiceHtml);
+    if (res !== "manual") return;
+
+    const printWindow = window.open("", "", "width=420,height=700");
+    if (!printWindow) {
+      toast.error("Please allow popups to print bills");
+      return;
+    }
+    printWindow.document.open();
+    printWindow.document.write(invoiceHtml);
+    printWindow.document.close();
+  };
+
+  const downloadPreviousBillPdf = (bill: ConsolidatedBill) => {
+    try {
+      const rawTable = String(bill.table_number || "");
+      const isDelivery = Boolean(rawTable.match(/^(Swiggy|Zomato|Takeaway)/i));
+      const orderType = isDelivery ? rawTable : "Dine-in";
+      const location = isDelivery ? "Counter" : `Table ${formatTable(rawTable)}`;
+      const formattedDate = formatBillDateTime(bill.settled_at || bill.created_at);
+      const { subTot, discAmt, scAmt, gTotal, acAmt, cgst, sgst, roundOff, paidLabel } = getBillTaxSummary(bill);
+
+      const items = bill.items || [];
+      const lineCount = items.reduce((sum, it) => sum + Math.max(1, Math.ceil(String(it.name || "").length / 20)), 0);
+      const dynamicHeight = Math.max(135, 92 + lineCount * 4.5 + (discAmt > 0 ? 5 : 0) + (acAmt > 0 ? 5 : 0) + (scAmt > 0 ? 5 : 0) + (paidLabel ? 10 : 0));
+
+      const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: [80, dynamicHeight] });
+      const left = 5;
+      const right = 75;
+      const center = 40;
+      let y = 8;
+
+      doc.setTextColor(0, 0, 0);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11);
+      doc.text(BRAND.name, center, y, { align: "center", maxWidth: 70 });
+      y += 5;
+
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7.5);
+      const addrLines = doc.splitTextToSize(BRAND.fullAddress, 70);
+      doc.text(addrLines, center, y, { align: "center" });
+      y += addrLines.length * 3.4;
+
+      const regLine = [BRAND.gstin ? `GSTIN: ${BRAND.gstin}` : "", BRAND.fssai ? `FSSAI: ${BRAND.fssai}` : ""].filter(Boolean).join(" • ");
+      if (regLine) {
+        doc.text(regLine, center, y, { align: "center", maxWidth: 70 });
+        y += 3.6;
+      }
+      doc.text(`Contact: ${BRAND.phone}`, center, y, { align: "center" });
+      y += 3.5;
+
+      doc.setLineDashPattern([1.2, 1.2], 0);
+      doc.line(left, y, right, y);
+      y += 4.5;
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(9.5);
+      doc.text("TAX INVOICE", center, y, { align: "center" });
+      y += 2.5;
+      doc.line(left, y, right, y);
+      y += 4.5;
+
+      doc.setFontSize(8);
+      const drawMeta = (label: string, val: string) => {
+        doc.setFont("helvetica", "normal");
+        doc.text(label, left, y);
+        doc.setFont("helvetica", "bold");
+        doc.text(val, right, y, { align: "right" });
+        y += 4;
+      };
+      drawMeta("Date", formattedDate);
+      drawMeta("Type", orderType);
+      drawMeta("Location", location);
+
+      doc.line(left, y, right, y);
+      y += 4;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.8);
+      doc.text("ITEM", left, y);
+      doc.text("QTY", 46, y, { align: "center" });
+      doc.text("RATE", 58, y, { align: "right" });
+      doc.text("AMT", right, y, { align: "right" });
+      y += 2;
+      doc.line(left, y, right, y);
+      y += 4;
+
+      doc.setFont("helvetica", "normal");
+      for (const it of items) {
+        const qty = Math.round(Number(it.qty || 1) * 1000) / 1000;
+        const rate = Number(it.price || 0);
+        const amt = Math.round(rate * qty * 100) / 100;
+        const wrappedName = doc.splitTextToSize(String(it.name || "Item"), 34);
+        doc.text(wrappedName, left, y);
+        doc.text(String(qty), 46, y, { align: "center" });
+        doc.text(String(rate), 58, y, { align: "right" });
+        doc.setFont("helvetica", "bold");
+        doc.text(String(amt), right, y, { align: "right" });
+        doc.setFont("helvetica", "normal");
+        y += wrappedName.length * 3.8 + 0.8;
+      }
+
+      doc.line(left, y, right, y);
+      y += 4;
+      const drawCalc = (label: string, val: string, bold = false) => {
+        doc.setFont("helvetica", bold ? "bold" : "normal");
+        doc.setFontSize(8);
+        doc.text(label, left, y);
+        doc.text(val, right, y, { align: "right" });
+        y += 4;
+      };
+      drawCalc("Subtotal", `Rs. ${subTot}`);
+      if (discAmt > 0) drawCalc("Discount", `-Rs. ${discAmt}`, true);
+      drawCalc("CGST (2.5%)", `Rs. ${cgst}`);
+      drawCalc("SGST (2.5%)", `Rs. ${sgst}`);
+      if (acAmt > 0) drawCalc(billing.acLabel, `Rs. ${acAmt}`);
+      if (scAmt > 0) drawCalc("Service Charge (5%)", `Rs. ${scAmt}`);
+      if (Number(roundOff) !== 0) drawCalc("Round Off", String(roundOff));
+
+      doc.line(left, y, right, y);
+      y += 4.8;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(10.5);
+      doc.text("GRAND TOTAL", left, y);
+      doc.text(`Rs. ${gTotal}`, right, y, { align: "right" });
+      y += 3;
+      doc.line(left, y, right, y);
+      y += 4.5;
+
+      if (paidLabel) {
+        doc.setLineDashPattern([], 0);
+        doc.rect(left, y - 3, 70, 5.5);
+        doc.setFontSize(8.5);
+        doc.text(paidLabel.replace("•", "-"), center, y + 0.8, { align: "center" });
+        y += 6;
+      }
+
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7.5);
+      doc.text("Taxes as applicable", center, y, { align: "center" });
+      y += 4;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(8.5);
+      doc.text("Thank you! Please visit again!", center, y, { align: "center" });
+
+      const safeChannel = formatTable(rawTable).replace(/[^a-zA-Z0-9_-]+/g, "_") || "Table";
+      const billDay = toLocalDateString(new Date(bill.settled_at || bill.created_at));
+      doc.save(`${BRAND.filePrefix}_Bill_${safeChannel}_${billDay}.pdf`);
+      toast.success("Bill PDF downloaded!");
+    } catch (err) {
+      console.error("Failed to generate bill PDF:", err);
+      toast.error("Could not generate Bill PDF.");
+    }
   };
 
   const fetchSales = async () => {
@@ -897,13 +1214,14 @@ export default function SalesReport() {
                       <th className="p-4 font-bold">Grand Total (₹)</th>
                       <th className="p-4 font-bold">Payment</th>
                       <th className="p-4 font-bold">Status</th>
+                      <th className="p-4 font-bold text-right">Bill / Download</th>
                     </tr>
                   </thead>
                   <tbody className="text-sm">
                     {loading ? (
-                      <tr><td colSpan={10} className="p-8 text-center text-gray-400">Loading sales data...</td></tr>
+                      <tr><td colSpan={11} className="p-8 text-center text-gray-400">Loading sales data...</td></tr>
                     ) : orders.length === 0 ? (
-                      <tr><td colSpan={10} className="p-8 text-center text-gray-400 font-medium">No sales found in this date range.</td></tr>
+                      <tr><td colSpan={11} className="p-8 text-center text-gray-400 font-medium">No sales found in this date range.</td></tr>
                     ) : (
                       orders.map((o, idx) => {
                         const paidDate = new Date(o.settled_at || o.created_at);
@@ -967,6 +1285,26 @@ export default function SalesReport() {
                               <span className="bg-gray-100 text-gray-600 px-2 py-1 rounded text-xs font-bold uppercase tracking-wider">
                                 {o.status}
                               </span>
+                            </td>
+                            <td className="p-4 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => downloadPreviousBillPdf(o)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-xs border border-emerald-200 transition"
+                                  title="Download 80mm Bill PDF"
+                                >
+                                  <Download size={13} /> PDF
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => printPreviousBill(o)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold text-xs border border-gray-200 transition"
+                                  title="Print 80mm Bill"
+                                >
+                                  <Printer size={13} /> Print
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         );
