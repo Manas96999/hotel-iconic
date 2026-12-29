@@ -634,8 +634,9 @@ export default function SalesReport() {
       doc.setTextColor(0, 0, 0);
       doc.setFont("helvetica", "bold");
       doc.setFontSize(11);
-      doc.text(BRAND.name, center, y, { align: "center", maxWidth: 70 });
-      y += 5;
+      const nameLines = doc.splitTextToSize(BRAND.name, 70);
+      doc.text(nameLines, center, y, { align: "center" });
+      y += nameLines.length * 4.6 + 1;
 
       doc.setFont("helvetica", "normal");
       doc.setFontSize(7.5);
