@@ -16,6 +16,56 @@ import {
 import toast from "react-hot-toast";
 import { openWhatsApp } from "@/lib/whatsapp";
 
+function formatTime24To12(time24: string): string {
+  const [hStr, mStr] = String(time24 || "00:00").split(":");
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return time24;
+  const ampm = h >= 12 ? "PM" : "AM";
+  const h12 = h % 12 || 12;
+  return `${String(h12).padStart(2, "0")}:${String(m).padStart(2, "0")} ${ampm}`;
+}
+
+function parseTime12To24(timeStr: string): string | null {
+  const clean = String(timeStr || "").trim().toUpperCase();
+  const match = clean.match(/^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?$/);
+  if (!match) return null;
+  let h = Number(match[1]);
+  const m = Number(match[2] ?? "0");
+  const meridiem = match[3];
+  if (!Number.isFinite(h) || !Number.isFinite(m) || m < 0 || m > 59) return null;
+  if (meridiem === "PM" && h < 12) h += 12;
+  else if (meridiem === "AM" && h === 12) h = 0;
+  if (h < 0 || h > 23) return null;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+function parseShiftRange24(shiftText?: string): { start: string; end: string } | null {
+  const cleaned = String(shiftText || "").replace(/\([^)]*\)/g, "").trim();
+  const parts = cleaned.split(/\s*[-–]\s*/);
+  if (parts.length !== 2) return null;
+  const start = parseTime12To24(parts[0]);
+  const end = parseTime12To24(parts[1]);
+  if (!start || !end) return null;
+  return { start, end };
+}
+
+function computeShiftDurationLabel(start24: string, end24: string): string {
+  const [sh, sm] = String(start24 || "00:00").split(":").map(Number);
+  const [eh, em] = String(end24 || "00:00").split(":").map(Number);
+  if (!Number.isFinite(sh) || !Number.isFinite(sm) || !Number.isFinite(eh) || !Number.isFinite(em)) return "";
+  const startMins = sh * 60 + sm;
+  let endMins = eh * 60 + em;
+  if (endMins <= startMins) endMins += 24 * 60;
+  const hrs = Math.round(((endMins - startMins) / 60) * 10) / 10;
+  return `${hrs} hr${hrs === 1 ? "" : "s"}`;
+}
+
+function buildShiftTimingLabel(start24: string, end24: string): string {
+  const dur = computeShiftDurationLabel(start24, end24);
+  return `${formatTime24To12(start24)} - ${formatTime24To12(end24)}${dur ? ` (${dur})` : ""}`;
+}
+
 export interface StaffMember {
   id: string;
   name: string;
@@ -466,18 +516,27 @@ export default function AttendoPage() {
     notes: ""
   });
 
+  const [shiftStart24, setShiftStart24] = useState("15:00");
+  const [shiftEnd24, setShiftEnd24] = useState("23:00");
   const [newStaffForm, setNewStaffForm] = useState<Partial<StaffMember>>({
     name: "",
     role: "Captain",
     department: "Service",
     phone: "",
     monthlySalary: 14000,
-    shiftTiming: "11:00 AM - 11:00 PM",
+    shiftTiming: buildShiftTimingLabel("15:00", "23:00"),
     bankAccount: "",
     bankIFSC: ""
   });
 
-  const todayStr = new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+  const liveNow = new Date();
+  const currentYear = liveNow.getFullYear();
+  const currentMonthIndex = liveNow.getMonth();
+  const currentDayOfMonth = liveNow.getDate();
+  const daysInCurrentMonth = new Date(currentYear, currentMonthIndex + 1, 0).getDate();
+  const firstWeekdayOfMonth = new Date(currentYear, currentMonthIndex, 1).getDay();
+  const currentMonthLabel = liveNow.toLocaleString("en-US", { month: "long", year: "numeric" });
+  const todayStr = liveNow.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 
   useEffect(() => {
     let cancelled = false;
@@ -657,15 +716,12 @@ export default function AttendoPage() {
     const res: { [staffId: string]: { [dayNum: number]: "PRESENT" | "HALF_DAY" | "ABSENT" | "PAID_LEAVE" | "WEEKLY_OFF" } } = {};
     staffList.forEach((s, idx) => {
       res[s.id] = {};
-      for (let day = 1; day <= 31; day++) {
-        if (day > 15) {
+      for (let day = 1; day <= daysInCurrentMonth; day++) {
+        if (day > currentDayOfMonth) {
           continue; // future days
-        } else if (day === 15) {
-          // Today (15th Oct)
+        } else if (day === currentDayOfMonth) {
           res[s.id][day] = idx === 5 ? "HALF_DAY" : idx === 6 ? "ABSENT" : "PRESENT";
         } else {
-          // Normal restaurant working days (NO auto-Sunday off - restaurant runs 7 days!)
-          // Transparent historical samples:
           if (idx === 0 && day === 9) res[s.id][day] = "HALF_DAY";
           else if (idx === 1 && day === 5) res[s.id][day] = "PAID_LEAVE";
           else if (idx === 2 && day === 12) res[s.id][day] = "ABSENT";
@@ -699,7 +755,7 @@ export default function AttendoPage() {
     if (isPayrollLocked) {
       return toast.error("Payroll period is finalised and locked.");
     }
-    if (day > 15) {
+    if (day > currentDayOfMonth) {
       return toast.error(`Day ${day} is in the future.`);
     }
     const current = monthlyAttendance[staffId]?.[day] || "PRESENT";
@@ -720,8 +776,8 @@ export default function AttendoPage() {
     };
     saveMonthlyAttendance(updatedMonthly);
 
-    // If day 15, also sync to today's active register
-    if (day === 15) {
+    // If today, also sync to today's active register
+    if (day === currentDayOfMonth) {
       const updatedToday = {
         ...attendance,
         [staffId]: {
@@ -780,12 +836,12 @@ export default function AttendoPage() {
     };
     saveAttendance(updated);
 
-    // Sync to monthly attendance day 15 (today)
+    // Sync to monthly attendance for today
     const updatedMonthly = {
       ...monthlyAttendance,
       [staffId]: {
         ...(monthlyAttendance[staffId] || {}),
-        15: status
+        [currentDayOfMonth]: status
       }
     };
     saveMonthlyAttendance(updatedMonthly);
@@ -812,7 +868,7 @@ export default function AttendoPage() {
       };
       updatedMonthly[s.id] = {
         ...(updatedMonthly[s.id] || {}),
-        15: "PRESENT"
+        [currentDayOfMonth]: "PRESENT"
       };
     });
     saveAttendance(updated);
@@ -838,7 +894,7 @@ export default function AttendoPage() {
       };
       updatedMonthly[s.id] = {
         ...(updatedMonthly[s.id] || {}),
-        15: "ABSENT"
+        [currentDayOfMonth]: "ABSENT"
       };
     });
     saveAttendance(updated);
@@ -994,7 +1050,7 @@ export default function AttendoPage() {
     persistLocal("hwb_attendo_locked", nextState ? "true" : "false");
     if (nextState) {
       toast.success("Payroll period locked. Record finalized.");
-      logAction("Payroll Locked", "October 2026 Payroll finalized & locked", "PAYROLL");
+      logAction("Payroll Locked", `${currentMonthLabel} Payroll finalized & locked`, "PAYROLL");
     } else {
       toast.error("Payroll period unlocked for adjustments.");
       logAction("Payroll Unlocked", "Admin unlocked payroll for adjustments", "PAYROLL");
@@ -1028,6 +1084,9 @@ export default function AttendoPage() {
   };
 
   const openEditStaff = (member: StaffMember) => {
+    const parsed = parseShiftRange24(member.shiftTiming);
+    setShiftStart24(parsed?.start || "15:00");
+    setShiftEnd24(parsed?.end || "23:00");
     setNewStaffForm({
       name: member.name, role: member.role, department: member.department, phone: member.phone,
       monthlySalary: member.monthlySalary, shiftTiming: member.shiftTiming,
@@ -1064,7 +1123,7 @@ export default function AttendoPage() {
         department: (newStaffForm.department as any) || s.department,
         phone: newStaffForm.phone ?? s.phone,
         monthlySalary: salary,
-        dailyRate: Math.round(salary / 30),
+        dailyRate: Math.round(salary / daysInCurrentMonth),
         shiftTiming: newStaffForm.shiftTiming || s.shiftTiming,
         bankAccount: newStaffForm.bankAccount ?? s.bankAccount,
         bankIFSC: newStaffForm.bankIFSC ?? s.bankIFSC,
@@ -1074,7 +1133,9 @@ export default function AttendoPage() {
       toast.success(`${newStaffForm.name} updated.`);
       setIsAddStaffModalOpen(false);
       setEditingStaffId(null);
-      setNewStaffForm({ name: "", role: "Captain", department: "Service", phone: "", monthlySalary: 14000 });
+      setShiftStart24("15:00");
+      setShiftEnd24("23:00");
+      setNewStaffForm({ name: "", role: "Captain", department: "Service", phone: "", monthlySalary: 14000, shiftTiming: buildShiftTimingLabel("15:00", "23:00") });
       return;
     }
 
@@ -1085,9 +1146,9 @@ export default function AttendoPage() {
       department: newStaffForm.department as any || "Service",
       phone: newStaffForm.phone || "",
       monthlySalary: Number(newStaffForm.monthlySalary),
-      dailyRate: Math.round(Number(newStaffForm.monthlySalary) / 30),
+      dailyRate: Math.round(Number(newStaffForm.monthlySalary) / daysInCurrentMonth),
       joiningDate: todayStr,
-      shiftTiming: newStaffForm.shiftTiming || "11:00 AM - 11:00 PM",
+      shiftTiming: newStaffForm.shiftTiming || buildShiftTimingLabel(shiftStart24, shiftEnd24),
       leaveBalance: 5,
       heldArrears: 0,
       bankAccount: newStaffForm.bankAccount || "",
@@ -1097,7 +1158,9 @@ export default function AttendoPage() {
     const updated = [...staff, newMember];
     saveStaff(updated);
     setIsAddStaffModalOpen(false);
-    setNewStaffForm({ name: "", role: "Captain", department: "Service", phone: "", monthlySalary: 14000 });
+    setShiftStart24("15:00");
+    setShiftEnd24("23:00");
+    setNewStaffForm({ name: "", role: "Captain", department: "Service", phone: "", monthlySalary: 14000, shiftTiming: buildShiftTimingLabel("15:00", "23:00") });
     toast.success(`Employee ${newMember.name} added to directory.`);
     logAction("Staff Joined", `${newMember.name} (${newMember.role}) added to directory`, "SYSTEM");
   };
@@ -1113,7 +1176,7 @@ export default function AttendoPage() {
     let woCount = 0;
 
     const staffMonthly = monthlyAttendance[member.id] || {};
-    for (let day = 1; day <= 31; day++) {
+    for (let day = 1; day <= daysInCurrentMonth; day++) {
       const st = staffMonthly[day];
       if (st === "PRESENT") pCount++;
       else if (st === "HALF_DAY") hdCount++;
@@ -1122,17 +1185,17 @@ export default function AttendoPage() {
       else if (st === "WEEKLY_OFF") woCount++;
     }
 
-    // Exact days worked Month-to-Date (up to today Day 15)
+    // Exact days worked Month-to-Date (up to today)
     // Present = 1, Half Day = 0.5, Paid Leave = 1, Weekly Off = 1
     const mtdWorkedDays = Number((pCount + (hdCount * 0.5) + lCount + woCount).toFixed(1));
 
-    // Full Month (30 days standard) payable after deducting unworked days:
+    // Full Month payable after deducting unworked days:
     // Absent = 1 day deduct, Half Day = 0.5 day deduct
     const totalDeductions = aCount + (hdCount * 0.5);
-    const payableDays = Math.max(0, Number((30 - totalDeductions).toFixed(1)));
+    const payableDays = Math.max(0, Number((daysInCurrentMonth - totalDeductions).toFixed(1)));
 
     const approvedPaidLeaves = leaves.filter(l => l.staffId === member.id && l.status === "APPROVED").reduce((acc, l) => acc + l.days, 0);
-    const dayRate = member.monthlySalary / 30;
+    const dayRate = member.monthlySalary / daysInCurrentMonth;
     
     // MTD actual earnings (for 15 days elapsed)
     const mtdBaseEarned = Math.round(dayRate * mtdWorkedDays);
@@ -1192,10 +1255,10 @@ export default function AttendoPage() {
     const msg = `*${BRAND.upperName} — SALARY SLIP*\n` +
       `--------------------------------\n` +
       `*Employee:* ${member.name} (${member.role})\n` +
-      `*Period:* Till Day 15, ${new Date().toLocaleString("en-US", { month: "long", year: "numeric" })}\n` +
+      `*Period:* Till Day ${currentDayOfMonth}, ${currentMonthLabel}\n` +
       `--------------------------------\n` +
       `*Monthly Base Rate:* ₹${member.monthlySalary.toLocaleString("en-IN")}\n` +
-      `*Days Worked (MTD):* ${payroll.mtdWorkedDays} / 15 Days\n` +
+      `*Days Worked (MTD):* ${payroll.mtdWorkedDays} / ${currentDayOfMonth} Days\n` +
       `*Gross Earned Till Date:* ₹${payroll.mtdGrossEarned.toLocaleString("en-IN")}\n` +
       (payroll.overtimeBonus > 0 ? `*Overtime Bonus (+):* ₹${payroll.overtimeBonus}\n` : '') +
       (payroll.latePenalty > 0 ? `*Late Penalty (-):* ₹${payroll.latePenalty}\n` : '') +
@@ -1203,8 +1266,8 @@ export default function AttendoPage() {
       (complianceMode === "STATUTORY" ? `*Statutory Deductions (EPF/ESIC/PT):* -₹${payroll.epfDeduction + payroll.esicDeduction + payroll.ptDeduction}\n` : '') +
       (member.heldArrears > 0 ? `*Held Balance (Khata):* ₹${member.heldArrears.toLocaleString("en-IN")}\n` : '') +
       `--------------------------------\n` +
-      `*NET PAYABLE (MTD 15d): ₹${payroll.mtdNetSalary.toLocaleString("en-IN")}*\n` +
-      `*(Projected Full Month Net: ₹${payroll.netSalary.toLocaleString("en-IN")} for ${payroll.payableDays}/30 Days)*\n` +
+      `*NET PAYABLE (MTD ${currentDayOfMonth}d): ₹${payroll.mtdNetSalary.toLocaleString("en-IN")}*\n` +
+      `*(Projected Full Month Net: ₹${payroll.netSalary.toLocaleString("en-IN")} for ${payroll.payableDays}/${daysInCurrentMonth} Days)*\n` +
       `*Status:* ${isPayrollLocked ? 'APPROVED & PROCESSED' : 'CALCULATED'}\n` +
       `--------------------------------\n` +
       `${BRAND.name} Management.`;
@@ -1234,8 +1297,8 @@ export default function AttendoPage() {
   };
 
   const handleExportMusterReport = () => {
-    const daysHeader = Array.from({ length: 31 }, (_, i) => `Day ${i + 1}`).join(",");
-    const headers = [`Emp ID,Employee Name,Designation,Dept,${daysHeader},Total Present,Half Days,Total Absent,Paid Leaves,Weekly Off,MTD Earned Days (15d),Full Month Payable (30d)`];
+    const daysHeader = Array.from({ length: daysInCurrentMonth }, (_, i) => `Day ${i + 1}`).join(",");
+    const headers = [`Emp ID,Employee Name,Designation,Dept,${daysHeader},Total Present,Half Days,Total Absent,Paid Leaves,Weekly Off,MTD Earned Days (${currentDayOfMonth}d),Full Month Payable (${daysInCurrentMonth}d)`];
     
     const rows = staff.map(s => {
       const p = calculatePayrollForMember(s);
@@ -1245,7 +1308,7 @@ export default function AttendoPage() {
       let lCount = 0;
       let woCount = 0;
 
-      const daysMarks = Array.from({ length: 31 }, (_, i) => {
+      const daysMarks = Array.from({ length: daysInCurrentMonth }, (_, i) => {
         const day = i + 1;
         const st = monthlyAttendance[s.id]?.[day];
         if (!st) return "-";
@@ -2395,11 +2458,11 @@ export default function AttendoPage() {
               <div className="flex items-center gap-2">
                 <h3 className="font-semibold text-zinc-900 text-sm">Monthly Attendance Muster Roll (Form T)</h3>
                 <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-bold text-[11px] border border-blue-200">
-                  October 2026
+                  {currentMonthLabel}
                 </span>
               </div>
               <p className="text-xs text-zinc-500 mt-1">
-                Day-by-day attendance register for complete staff transparency. Click any past day cell (1-15) to quickly toggle status, or click an employee&apos;s name to view their full month breakdown.
+                Day-by-day attendance register for complete staff transparency. Click any past day cell (1-{currentDayOfMonth}) to quickly toggle status, or click an employee&apos;s name to view their full month breakdown.
               </p>
             </div>
 
@@ -2441,12 +2504,12 @@ export default function AttendoPage() {
                     <th className="py-2.5 px-3 min-w-[150px] sticky left-0 bg-zinc-50 z-10 border-r border-zinc-200">
                       Employee
                     </th>
-                    {Array.from({ length: 31 }, (_, i) => {
+                    {Array.from({ length: daysInCurrentMonth }, (_, i) => {
                       const day = i + 1;
-                      const d = new Date(2026, 9, day);
+                      const d = new Date(currentYear, currentMonthIndex, day);
                       const weekdays = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
                       const wk = weekdays[d.getDay()];
-                      const isToday = day === 15;
+                      const isToday = day === currentDayOfMonth;
                       return (
                         <th 
                           key={day} 
@@ -2464,8 +2527,8 @@ export default function AttendoPage() {
                     <th className="py-2 px-2 text-center bg-rose-50 text-rose-900 font-bold">A</th>
                     <th className="py-2 px-2 text-center bg-blue-50 text-blue-900 font-bold">L</th>
                     <th className="py-2 px-2 text-center bg-zinc-100 text-zinc-700 font-bold">Off</th>
-                    <th className="py-2 px-3 text-center bg-zinc-900 text-white font-bold min-w-[110px]" title="MTD days worked till today (15d) / Projected full month payable days (30d)">
-                      Payable (15d / 30d)
+                    <th className="py-2 px-3 text-center bg-zinc-900 text-white font-bold min-w-[110px]" title={`MTD days worked till today (${currentDayOfMonth}d) / Projected full month payable days (${daysInCurrentMonth}d)`}>
+                      Payable ({currentDayOfMonth}d / {daysInCurrentMonth}d)
                     </th>
                   </tr>
                 </thead>
@@ -2478,7 +2541,7 @@ export default function AttendoPage() {
                     let lCount = 0;
                     let woCount = 0;
 
-                    for (let day = 1; day <= 31; day++) {
+                    for (let day = 1; day <= daysInCurrentMonth; day++) {
                       const st = monthlyAttendance[s.id]?.[day];
                       if (st === "PRESENT") pCount++;
                       else if (st === "HALF_DAY") hdCount++;
@@ -2500,21 +2563,21 @@ export default function AttendoPage() {
                             <span className="text-[10px] text-zinc-400 font-normal">{s.role}</span>
                           </button>
                         </td>
-                        {Array.from({ length: 31 }, (_, i) => {
+                        {Array.from({ length: daysInCurrentMonth }, (_, i) => {
                           const day = i + 1;
-                          const isToday = day === 15;
+                          const isToday = day === currentDayOfMonth;
                           const st = monthlyAttendance[s.id]?.[day];
 
                           return (
                             <td 
                               key={day} 
-                              onClick={() => day <= 15 && handleToggleMusterDay(s.id, day)}
+                              onClick={() => day <= currentDayOfMonth && handleToggleMusterDay(s.id, day)}
                               className={`py-1.5 px-0.5 text-center transition ${
-                                day <= 15 ? "cursor-pointer hover:scale-110" : "cursor-default"
+                                day <= currentDayOfMonth ? "cursor-pointer hover:scale-110" : "cursor-default"
                               } ${
                                 isToday ? "bg-amber-50/60 border-x border-amber-200" : ""
                               }`}
-                              title={day <= 15 ? `Day ${day}: ${st || 'Unrecorded'} (Click to change)` : `Day ${day} (Future)`}
+                              title={day <= currentDayOfMonth ? `Day ${day}: ${st || 'Unrecorded'} (Click to change)` : `Day ${day} (Future)`}
                             >
                               {st === "PRESENT" && (
                                 <span className="inline-block px-1 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
@@ -2553,7 +2616,7 @@ export default function AttendoPage() {
                         <td className="py-2.5 px-2 text-center font-bold text-blue-700 bg-blue-50/40">{lCount}</td>
                         <td className="py-2.5 px-2 text-center font-medium text-zinc-600 bg-zinc-50/50">{woCount}</td>
                         <td className="py-2.5 px-3 text-center font-black bg-zinc-100/80">
-                          <div className="text-zinc-900 font-bold text-xs">{p.mtdWorkedDays} / 15 d</div>
+                          <div className="text-zinc-900 font-bold text-xs">{p.mtdWorkedDays} / {currentDayOfMonth} d</div>
                           <div className="text-[10px] text-zinc-500 font-normal">Full: {p.payableDays} d</div>
                         </td>
                       </tr>
@@ -3013,11 +3076,73 @@ export default function AttendoPage() {
                 </div>
               </div>
 
-              <div>
-                <label className="block font-medium text-zinc-700 mb-1">Shift Timings</label>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="block font-medium text-zinc-700">Shift Timings</label>
+                  <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">
+                    {computeShiftDurationLabel(shiftStart24, shiftEnd24) || "Custom"}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <span className="block text-[10px] font-semibold text-zinc-500 mb-0.5">Start Time</span>
+                    <input
+                      type="time"
+                      value={shiftStart24}
+                      onChange={e => {
+                        const nextStart = e.target.value;
+                        setShiftStart24(nextStart);
+                        if (nextStart && shiftEnd24) {
+                          setNewStaffForm(prev => ({ ...prev, shiftTiming: buildShiftTimingLabel(nextStart, shiftEnd24) }));
+                        }
+                      }}
+                      className="w-full border border-zinc-200 rounded-lg p-1.5 text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <span className="block text-[10px] font-semibold text-zinc-500 mb-0.5">End Time</span>
+                    <input
+                      type="time"
+                      value={shiftEnd24}
+                      onChange={e => {
+                        const nextEnd = e.target.value;
+                        setShiftEnd24(nextEnd);
+                        if (shiftStart24 && nextEnd) {
+                          setNewStaffForm(prev => ({ ...prev, shiftTiming: buildShiftTimingLabel(shiftStart24, nextEnd) }));
+                        }
+                      }}
+                      className="w-full border border-zinc-200 rounded-lg p-1.5 text-xs font-mono"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { label: "8 hr (3 PM–11 PM)", start: "15:00", end: "23:00" },
+                    { label: "8 hr (11 AM–7 PM)", start: "11:00", end: "19:00" },
+                    { label: "9 hr (12 PM–9 PM)", start: "12:00", end: "21:00" },
+                    { label: "12 hr (11 AM–11 PM)", start: "11:00", end: "23:00" },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => {
+                        setShiftStart24(preset.start);
+                        setShiftEnd24(preset.end);
+                        setNewStaffForm(prev => ({ ...prev, shiftTiming: buildShiftTimingLabel(preset.start, preset.end) }));
+                      }}
+                      className={`px-2 py-1 rounded-md text-[10px] font-semibold border transition ${
+                        shiftStart24 === preset.start && shiftEnd24 === preset.end
+                          ? "bg-zinc-900 text-white border-zinc-900"
+                          : "bg-zinc-50 text-zinc-700 border-zinc-200 hover:bg-zinc-100"
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
                 <input
                   type="text"
-                  placeholder="11:00 AM – 11:00 PM"
+                  placeholder="03:00 PM - 11:00 PM (8 hrs)"
                   value={newStaffForm.shiftTiming}
                   onChange={e => setNewStaffForm({ ...newStaffForm, shiftTiming: e.target.value })}
                   className="w-full border border-zinc-200 rounded-lg p-2 text-xs"
@@ -3131,7 +3256,7 @@ export default function AttendoPage() {
               let lCount = 0;
               let woCount = 0;
 
-              for (let day = 1; day <= 31; day++) {
+              for (let day = 1; day <= daysInCurrentMonth; day++) {
                 const st = monthlyAttendance[staffId]?.[day];
                 if (st === "PRESENT") pCount++;
                 else if (st === "HALF_DAY") hdCount++;
@@ -3142,7 +3267,7 @@ export default function AttendoPage() {
 
               const mtdPayable = Number((pCount + (hdCount * 0.5) + lCount + woCount).toFixed(1));
               const deductions = aCount + (hdCount * 0.5);
-              const fullMonthPayable = Math.max(0, Number((30 - deductions).toFixed(1)));
+              const fullMonthPayable = Math.max(0, Number((daysInCurrentMonth - deductions).toFixed(1)));
               const earnedSoFar = Math.round(mtdPayable * selectedStaffForHistory.dailyRate);
 
               return (
@@ -3161,22 +3286,22 @@ export default function AttendoPage() {
                       <div className="text-xl font-bold text-rose-950 font-mono mt-0.5">{aCount} Days</div>
                     </div>
                     <div className="p-2.5 bg-blue-50 border border-blue-200 rounded-xl">
-                      <span className="text-[10px] font-bold text-blue-800 uppercase">Earned MTD (15d)</span>
+                      <span className="text-[10px] font-bold text-blue-800 uppercase">Earned MTD ({currentDayOfMonth}d)</span>
                       <div className="text-lg font-bold text-blue-950 font-mono mt-0.5">₹{earnedSoFar.toLocaleString("en-IN")}</div>
-                      <div className="text-[10px] text-blue-700 font-semibold">{mtdPayable} / 15 Days</div>
+                      <div className="text-[10px] text-blue-700 font-semibold">{mtdPayable} / {currentDayOfMonth} Days</div>
                     </div>
                     <div className="p-2.5 bg-zinc-900 text-white rounded-xl">
-                      <span className="text-[10px] font-bold text-zinc-400 uppercase">Full Month (30d)</span>
+                      <span className="text-[10px] font-bold text-zinc-400 uppercase">Full Month ({daysInCurrentMonth}d)</span>
                       <div className="text-lg font-bold text-white font-mono mt-0.5">{fullMonthPayable} Days</div>
                       <div className="text-[10px] text-zinc-400 font-normal">deducted: -{deductions}d</div>
                     </div>
                   </div>
 
-                  {/* 31-Day Month View Calendar */}
+                  {/* Month View Calendar */}
                   <div>
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-xs font-bold text-zinc-800 uppercase tracking-wider">
-                        October 2026 Day-by-Day Calendar
+                        {currentMonthLabel} Day-by-Day Calendar
                       </span>
                       <span className="text-[11px] text-zinc-400">
                         Tap past day to change status
@@ -3190,23 +3315,22 @@ export default function AttendoPage() {
                         </div>
                       ))}
 
-                      {/* October 1, 2026 is Thursday (Index 4) -> 4 Empty Pad cells */}
-                      {Array.from({ length: 4 }).map((_, i) => (
+                      {Array.from({ length: firstWeekdayOfMonth }).map((_, i) => (
                         <div key={`empty-${i}`} className="p-2 bg-transparent rounded-lg"></div>
                       ))}
 
-                      {Array.from({ length: 31 }, (_, i) => {
+                      {Array.from({ length: daysInCurrentMonth }, (_, i) => {
                         const day = i + 1;
                         const st = monthlyAttendance[staffId]?.[day];
-                        const isToday = day === 15;
+                        const isToday = day === currentDayOfMonth;
 
                         return (
                           <button
                             key={day}
                             type="button"
-                            onClick={() => day <= 15 && handleToggleMusterDay(staffId, day)}
+                            onClick={() => day <= currentDayOfMonth && handleToggleMusterDay(staffId, day)}
                             className={`p-2 rounded-xl border text-center transition flex flex-col items-center justify-center min-h-[52px] ${
-                              day <= 15 ? "cursor-pointer hover:shadow-xs active:scale-95" : "cursor-default opacity-40 bg-white"
+                              day <= currentDayOfMonth ? "cursor-pointer hover:shadow-xs active:scale-95" : "cursor-default opacity-40 bg-white"
                             } ${
                               isToday ? "ring-2 ring-amber-500 shadow-xs" : ""
                             } ${
